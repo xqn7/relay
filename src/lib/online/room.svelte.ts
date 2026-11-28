@@ -40,6 +40,22 @@ interface IncomingState {
   state: RoomState;
 }
 
+export type RoomMessage = Welcome | Members | IncomingState;
+
+/** Reads a message from the room. Anything unexpected is ignored. */
+export function parseRoomMessage(raw: string): RoomMessage | null {
+  let message: unknown;
+  try {
+    message = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!message || typeof message !== "object") return null;
+  const type = (message as { type?: unknown }).type;
+  if (type !== "welcome" && type !== "members" && type !== "state") return null;
+  return message as RoomMessage;
+}
+
 /** How long a state that came from the room isn't sent back. */
 const ECHO_GUARD_MS = 700;
 
@@ -94,21 +110,14 @@ export class RoomClient {
   /** Sends the current song to the room. */
   send(track: RoomTrack, positionMs: number, playing: boolean): void {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
-    if (Date.now() < this.echoUntil) {
-      // This change came from the room; sending it back would start a loop.
-      this.echoUntil = 0;
-      return;
-    }
+    // A change that came from the room is not sent back: that would start a loop.
+    if (Date.now() < this.echoUntil) return;
     this.socket.send(JSON.stringify({ type: "state", track, positionMs: Math.round(positionMs), playing }));
   }
 
   private receive(raw: string): void {
-    let message: Welcome | Members | IncomingState;
-    try {
-      message = JSON.parse(raw);
-    } catch {
-      return;
-    }
+    const message = parseRoomMessage(raw);
+    if (!message) return;
     if (message.type === "welcome") {
       this.members = message.members ?? [];
       if (message.state) this.apply(message.state);
