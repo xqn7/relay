@@ -58,6 +58,12 @@ pub fn build_address() -> Option<String> {
 }
 
 fn valid_base(u: &str) -> bool {
+    let Some(rest) = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://")) else {
+        return false;
+    };
+    if rest.is_empty() || rest.contains(char::is_whitespace) {
+        return false;
+    }
     u.starts_with("https://") || u.starts_with("http://127.0.0.1") || u.starts_with("http://localhost")
 }
 
@@ -614,5 +620,24 @@ mod tests {
     fn short_ids() {
         assert_eq!(short_id("relay://link/AbC2345"), Some("AbC2345"));
         assert_eq!(short_id("relay://link/bad"), None);
+    }
+
+    #[test]
+    fn short_ids_of_a_server() {
+        let server = Some("https://relay.example");
+        assert_eq!(short_id_at("https://relay.example/p/AbC2345", server), Some("AbC2345"));
+        assert_eq!(short_id_at("https://relay.example/p/AbC2345/", server), Some("AbC2345"));
+        assert_eq!(short_id_at("https://other.example/p/AbC2345", server), None);
+        assert_eq!(short_id_at("https://relay.example/p/short", server), None);
+    }
+
+    #[test]
+    fn only_https_or_loopback_servers_are_accepted() {
+        for ok in ["https://relay.example", "http://127.0.0.1:8787", "http://localhost:8787"] {
+            assert!(valid_base(ok), "{ok}");
+        }
+        for bad in ["http://relay.example", "ftp://relay.example", "https://", "relay.example", "https:// relay.example"] {
+            assert!(!valid_base(bad), "{bad}");
+        }
     }
 }

@@ -14,10 +14,12 @@
   import { player } from "../lib/stores/player.svelte";
   import { youtube } from "../lib/stores/youtube.svelte";
   import { menu } from "../lib/stores/menu.svelte";
+  import { online } from "../lib/stores/online.svelte";
   import { ui, type LibraryTab } from "../lib/stores/ui.svelte";
   import { fold, matchesQuery } from "../lib/text";
   import EmptyState from "./EmptyState.svelte";
   import FollowedArtists from "./FollowedArtists.svelte";
+  import Friends from "./Friends.svelte";
   import { folderDrop, playlistDrop, playlistPress, folderPress } from "./libraryDrag";
 
   let { tab = "all" }: { tab?: LibraryTab } = $props();
@@ -111,11 +113,14 @@
       { value: "all", label: t("library.all") },
       { value: "playlists", label: t("library.playlistsTab") },
       { value: "artists", label: t("library.artistsTab") },
+      ...(online.available && online.status?.username ? [{ value: "friends" as const, label: t("online.friends") }] : []),
     ]}
     onchange={(v) => (current = v)} />
 </div>
 
-{#if current === "artists"}
+{#if current === "friends"}
+  <Friends />
+{:else if current === "artists"}
   <FollowedArtists />
 {:else}
   <div class="grid stagger" class:none={noPlaylists} class:root-over={dnd.target === "root"} use:dropTarget={rootDrop}>

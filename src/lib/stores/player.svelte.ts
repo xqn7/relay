@@ -208,6 +208,12 @@ class Player {
     if (playlistId) api.playlistPlayed(playlistId).catch(() => {});
   }
 
+  /** Starts one song at a given moment, paused when asked (a room follows its host). */
+  playTrackAt(track: Track, positionMs: number, autoplay: boolean): void {
+    this.setQueue(Q.playNow(this.queue, [track], 0));
+    this.loadCurrent(autoplay, Math.max(0, positionMs));
+  }
+
   /** Plays the song, then keeps the queue filled with similar songs (radio mode). */
   async startRadio(track: Track): Promise<void> {
     // Radio from the song that's already on keeps it playing instead of starting it over.
