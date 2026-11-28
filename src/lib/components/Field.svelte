@@ -10,6 +10,7 @@
     error = "",
     autocomplete,
     autofocus = false,
+    oninput,
   }: {
     label: string;
     value?: string;
@@ -18,6 +19,8 @@
     error?: string;
     autocomplete?: HTMLInputElement["autocomplete"];
     autofocus?: boolean;
+    /** Called on every keystroke, for fields that check something while you type. */
+    oninput?: () => void;
   } = $props();
 
   let reveal = $state(false);
@@ -32,7 +35,7 @@
 <div class="field" class:invalid={!!error}>
   <label for={id}>{label}</label>
   <div class="box">
-    <input {id} type={inputType} bind:value {placeholder} {autocomplete} spellcheck="false" aria-invalid={!!error} use:focusOnMount />
+    <input {id} type={inputType} bind:value {placeholder} {autocomplete} spellcheck="false" aria-invalid={!!error} use:focusOnMount {oninput} />
     {#if type === "password"}
       <button type="button" class="eye" aria-label={reveal ? t("auth.hidePassword") : t("auth.showPassword")} onclick={() => (reveal = !reveal)}>
         <Icon name={reveal ? "eyeOff" : "eye"} size={16} />

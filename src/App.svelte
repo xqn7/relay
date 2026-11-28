@@ -12,6 +12,7 @@
   import { imports } from "./lib/stores/imports.svelte";
   import { library } from "./lib/stores/library.svelte";
   import { offline } from "./lib/stores/offline.svelte";
+  import { online } from "./lib/stores/online.svelte";
   import { player } from "./lib/stores/player.svelte";
   import { restoreSession, session } from "./lib/stores/session.svelte";
   import { settings } from "./lib/stores/settings.svelte";
@@ -36,6 +37,7 @@
       backgrounds.refresh().catch((e) => console.error("backgrounds load failed", e)),
     ]);
     await player.restore();
+    online.load().catch((e) => console.error("online state failed", e));
     await desktop.attach().catch((e) => console.error("desktop integration failed", e));
     youtube.attach().catch((e) => console.error("YouTube account state failed", e));
     desktop.autoPlay();
@@ -50,6 +52,7 @@
     await player.saveNow().catch(() => {});
     await player.reset();
     await api.signOut();
+    online.leaveRoom();
     library.reset();
     offline.reset();
     history.reset();

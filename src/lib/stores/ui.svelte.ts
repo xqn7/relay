@@ -26,7 +26,7 @@ export interface WrappedPeriod {
   label: string;
 }
 
-export type LibraryTab = "all" | "playlists" | "artists";
+export type LibraryTab = "all" | "playlists" | "artists" | "friends";
 
 interface Entry {
   route: Route;

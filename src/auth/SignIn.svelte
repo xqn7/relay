@@ -1,6 +1,7 @@
 <script lang="ts">
   import { APP_NAME } from "../lib/brand";
   import { fade } from "svelte/transition";
+  import { onMount } from "svelte";
   import { api, isAppError, type Account } from "../lib/api";
   import { recoveryFileText } from "../lib/recoveryFile";
   import logo from "../lib/assets/logo.svg";
@@ -16,7 +17,7 @@
   /** `created`: a new account, which gets the welcome setup. */
   let { onSignedIn }: { onSignedIn: (account: Account, created?: boolean) => void } = $props();
 
-  type Mode = "signIn" | "create" | "recovery" | "reset";
+  type Mode = "signIn" | "create" | "recovery" | "reset" | "restore";
   let mode = $state<Mode>("signIn");
   let email = $state("");
   let password = $state("");
@@ -24,10 +25,49 @@
   let recoveryInput = $state("");
   let keep = $state(true);
   let busy = $state(false);
-  let errors = $state<Partial<Record<"email" | "password" | "confirm" | "recovery" | "form", string>>>({});
+  let errors = $state<Partial<Record<"email" | "password" | "confirm" | "recovery" | "form" | "username", string>>>({});
   let created = $state<{ account: Account; recoveryKey: string } | null>(null);
   let copied = $state(false);
   let langOpen = $state(false);
+
+  // ---- Relay Online ----
+  /** Whether a Relay Online server is there: then an account wants a username too. */
+  let onlineReady = $state(false);
+  /** The username friends add. */
+  let username = $state("");
+  /** "" when nothing was checked yet, "checking", "free" or "taken". */
+  let nameState = $state("");
+  let nameError = $state("");
+
+  onMount(() => {
+    api
+      .onlineAvailable()
+      .then((ok) => (onlineReady = ok))
+      .catch(() => (onlineReady = false));
+  });
+
+  /** Checks the username as it's typed, but not on every key: the server is asked later. */
+  let nameTimer = 0;
+  function checkName() {
+    clearTimeout(nameTimer);
+    const name = username.trim();
+    if (!name) {
+      nameState = "";
+      nameError = "";
+      return;
+    }
+    nameState = "checking";
+    nameTimer = window.setTimeout(async () => {
+      try {
+        const free = await api.onlineUsernameFree(name);
+        nameState = free ? "free" : "taken";
+        nameError = free ? "" : t("online.usernameTaken");
+      } catch {
+        nameState = "";
+        nameError = "";
+      }
+    }, 350);
+  }
 
   const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 
@@ -35,6 +75,9 @@
     mode = m;
     errors = {};
     password = confirm = "";
+    username = "";
+    nameState = "";
+    nameError = "";
   }
 
   /** Maps a backend error code to the field it belongs to. */
@@ -46,16 +89,29 @@
     if (["invalid_email", "email_taken", "no_account", "email_typo", "email_disposable", "email_domain", "email_check_offline"].includes(code)) errors = { email: text };
     else if (code === "wrong_recovery_key") errors = { recovery: text };
     else if (code === "wrong_password" || code === "password_too_short") errors = { password: text };
+    else if (code === "bad_username" || code === "username_taken")
+      errors = { username: code === "bad_username" ? t("online.usernameInvalid") : t("online.usernameTaken") };
     else errors = { form: text };
   }
 
   function validate(): boolean {
     const next: typeof errors = {};
+    if (mode === "restore") {
+      if (!username.trim()) next.username = t("online.usernameInvalid");
+      if (!password) next.password = t("error.wrong_password");
+      errors = next;
+      return Object.keys(next).length === 0;
+    }
     if (!looksLikeEmail(email)) next.email = t("error.invalid_email");
     if (mode !== "signIn" && password.length < 8) next.password = t("error.password_too_short");
     if (mode === "signIn" && !password) next.password = t("error.wrong_password");
     if (mode === "create" && password !== confirm) next.confirm = t("error.mismatch");
     if (mode === "reset" && !recoveryInput.trim()) next.recovery = t("error.wrong_recovery_key");
+    // With a server, the account wants a username friends can add.
+    if (mode === "create" && onlineReady) {
+      if (!username.trim()) next.username = t("online.usernameInvalid");
+      else if (nameState === "taken") next.username = t("online.usernameTaken");
+    }
     errors = next;
     return Object.keys(next).length === 0;
   }
@@ -66,9 +122,24 @@
     busy = true;
     try {
       if (mode === "signIn") onSignedIn(await api.signIn(email, password, keep));
-      else if (mode === "create") {
-        created = await api.signUp(email, password, keep);
+      else if (mode === "restore") {
+        const account = await api.onlineRestore(username.trim(), password);
+        password = "";
+        onSignedIn(account);
+      } else if (mode === "create") {
+        const made = await api.signUp(email, password, keep, onlineReady ? username.trim() : null);
+        created = { account: made.account, recoveryKey: made.recoveryKey };
         mode = "recovery";
+        // The local account is there; only the online name was refused. Say so, once.
+        if (made.onlineError) {
+          const reason =
+            made.onlineError === "username_taken"
+              ? t("online.usernameTaken")
+              : made.onlineError === "bad_username"
+                ? t("online.usernameInvalid")
+                : t("online.serverUnreachable");
+          errors = { form: t("online.localOnly", { reason }) };
+        }
       } else if (mode === "reset") onSignedIn(await api.resetPassword(email, recoveryInput, password));
     } catch (err) {
       showError(err);
@@ -203,6 +274,11 @@
             <h2>{t("auth.resetTitle")}</h2>
             <p>{t("auth.resetSub")}</p>
           </div>
+        {:else if mode === "restore"}
+          <div class="reset-head">
+            <h2>{t("auth.restoreOnline")}</h2>
+            <p>{t("auth.restoreOnlineSub")}</p>
+          </div>
         {:else}
           <Segmented
             size="lg"
@@ -214,38 +290,57 @@
             ]}
             onchange={(m) => switchMode(m)} />
         {/if}
-        <form onsubmit={submit} novalidate>
-          <Field label={t("auth.email")} type="email" bind:value={email} placeholder={t("auth.emailPlaceholder")} error={errors.email} autocomplete="email" autofocus />
-          {#if suggestion && mode === "create"}
-            <button type="button" class="link suggest" onclick={useSuggestion}>{t("auth.useSuggestion", { email: `${email.trim().split("@")[0]}@${suggestion}` })}</button>
-          {/if}
-          {#if mode === "reset"}
-            <Field label={t("auth.recoveryKey")} bind:value={recoveryInput} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" error={errors.recovery} autocomplete="off" />
-          {/if}
-          <Field
-            label={mode === "reset" ? t("auth.newPassword") : t("auth.password")}
-            type="password"
-            bind:value={password}
-            placeholder={mode === "signIn" ? t("auth.passwordPlaceholder") : t("auth.passwordNewPlaceholder")}
-            error={errors.password}
-            autocomplete={mode === "signIn" ? "current-password" : "new-password"} />
-          {#if mode === "create"}
-            <Field label={t("auth.confirmPassword")} type="password" bind:value={confirm} placeholder={t("auth.confirmPlaceholder")} error={errors.confirm} autocomplete="new-password" />
-          {/if}
-          {#if mode !== "reset"}
-            <div class="options">
-              <label class="keep"><Toggle label={t("auth.keepSignedIn")} checked={keep} onchange={(v) => (keep = v)} />{t("auth.keepSignedIn")}</label>
-              {#if mode === "signIn"}<button type="button" class="link" onclick={() => switchMode("reset")}>{t("auth.forgot")}</button>{/if}
-            </div>
-          {/if}
-          {#if errors.form}<p class="form-error"><Icon name="alert" size={14} />{errors.form}</p>{/if}
-          <Button variant="primary" type="submit" full {busy}>
-            {mode === "signIn" ? t("auth.signIn") : mode === "create" ? t("auth.continue") : t("auth.setPassword")}
-          </Button>
-          {#if mode === "reset"}
+        {#if mode === "restore"}
+          <form onsubmit={submit} novalidate>
+            <Field label={t("online.username")} bind:value={username} placeholder={t("online.usernamePlaceholder")} error={errors.username} autocomplete="off" autofocus />
+            <Field label={t("auth.password")} type="password" bind:value={password} error={errors.password} autocomplete="current-password" />
+            {#if errors.form}<p class="form-error"><Icon name="alert" size={14} />{errors.form}</p>{/if}
+            <Button variant="primary" type="submit" full {busy}>{t("online.signIn")}</Button>
             <button type="button" class="link center" onclick={() => switchMode("signIn")}>{t("auth.backToSignIn")}</button>
-          {/if}
-        </form>
+          </form>
+        {:else}
+          <form onsubmit={submit} novalidate>
+            <Field label={t("auth.email")} type="email" bind:value={email} placeholder={t("auth.emailPlaceholder")} error={errors.email} autocomplete="email" autofocus />
+            {#if suggestion && mode === "create"}
+              <button type="button" class="link suggest" onclick={useSuggestion}>{t("auth.useSuggestion", { email: `${email.trim().split("@")[0]}@${suggestion}` })}</button>
+            {/if}
+            {#if mode === "create" && onlineReady}
+              <Field
+                label={t("online.username")}
+                bind:value={username}
+                placeholder={t("online.usernamePlaceholder")}
+                error={errors.username ?? nameError}
+                autocomplete="off"
+                oninput={checkName} />
+            {/if}
+            {#if mode === "reset"}
+              <Field label={t("auth.recoveryKey")} bind:value={recoveryInput} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" error={errors.recovery} autocomplete="off" />
+            {/if}
+            <Field
+              label={mode === "reset" ? t("auth.newPassword") : t("auth.password")}
+              type="password"
+              bind:value={password}
+              placeholder={mode === "signIn" ? t("auth.passwordPlaceholder") : t("auth.passwordNewPlaceholder")}
+              error={errors.password}
+              autocomplete={mode === "signIn" ? "current-password" : "new-password"} />
+            {#if mode === "create"}
+              <Field label={t("auth.confirmPassword")} type="password" bind:value={confirm} placeholder={t("auth.confirmPlaceholder")} error={errors.confirm} autocomplete="new-password" />
+            {/if}
+            {#if mode !== "reset"}
+              <div class="options">
+                <label class="keep"><Toggle label={t("auth.keepSignedIn")} checked={keep} onchange={(v) => (keep = v)} />{t("auth.keepSignedIn")}</label>
+                {#if mode === "signIn"}<button type="button" class="link" onclick={() => switchMode("reset")}>{t("auth.forgot")}</button>{/if}
+              </div>
+            {/if}
+            {#if errors.form}<p class="form-error"><Icon name="alert" size={14} />{errors.form}</p>{/if}
+            <Button variant="primary" type="submit" full {busy}>
+              {mode === "signIn" ? t("auth.signIn") : mode === "create" ? t("auth.continue") : t("auth.setPassword")}
+            </Button>
+            {#if mode === "reset"}
+              <button type="button" class="link center" onclick={() => switchMode("signIn")}>{t("auth.backToSignIn")}</button>
+            {/if}
+          </form>
+        {/if}
         {#if damaged !== null && !restored}
           <div class="damaged">
             <p>{t("library.damaged")}</p>
@@ -260,7 +355,12 @@
           {#if restored}
             <p class="restored"><Icon name="check" size={14} />{t("auth.restored")}</p>
           {:else}
-            <button type="button" class="link center" onclick={restoreBackup}>{t("auth.restoreBackup")}</button>
+            <div class="restores">
+              <button type="button" class="link" onclick={restoreBackup}>{t("auth.restoreBackup")}</button>
+              {#if onlineReady}
+                <button type="button" class="link" onclick={() => switchMode("restore")}>{t("auth.restoreOnline")}</button>
+              {/if}
+            </div>
           {/if}
         {/if}
         <p class="note">{t("auth.localNote")}</p>
@@ -475,6 +575,12 @@
     font-size: var(--fs-sm);
     color: var(--text-2);
     text-align: center;
+  }
+  .restores {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 18px;
   }
   .note {
     margin: 0;
