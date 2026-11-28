@@ -33,3 +33,9 @@ src-tauri/gen/schemas/
 .DS_Store
 Thumbs.db
 *.log
+
+# Cloudflare tool working files
+.wrangler/
+server/.dev.vars
+server/.dev.vars.*
+server/url.txt

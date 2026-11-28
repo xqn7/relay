@@ -30,7 +30,19 @@ const PAGE: &str = "https://xqn7.github.io/relay/open/#";
 
 pub fn is_share_link(text: &str) -> bool {
     let t = text.trim();
-    t.starts_with("relay://playlist/") || t.starts_with("relay-dev://playlist/") || t.starts_with(PAGE)
+    t.starts_with("relay://playlist/") || t.starts_with("relay-dev://playlist/") || t.starts_with(PAGE) || crate::online::short_id(t).is_some()
+}
+
+/// The same, for a server of the user's own (its short links live under its address).
+pub fn is_share_link_at(state: &crate::AppState, text: &str) -> bool {
+    let t = text.trim();
+    is_share_link(t) || crate::online::short_id_for(&state.db, t).is_some()
+}
+
+/// The same, for a known server address.
+pub fn is_share_link_with(text: &str, server: Option<&str>) -> bool {
+    let t = text.trim();
+    is_share_link(t) || crate::online::short_id_at(t, server).is_some()
 }
 
 /// The packed playlist inside any form of the link.
@@ -42,8 +54,15 @@ fn data_of(link: &str) -> Option<&str> {
     }
 }
 
-/// The link for a playlist. Songs only on this PC (local files) can't travel and are left out.
-pub fn build(name: &str, tracks: &[Track]) -> AppResult<(String, usize)> {
+/// The long link for a playlist: the whole playlist inside it, works without any server.
+pub fn long_link(data: &str) -> String {
+    let prefix = if crate::is_dev() { "dev:" } else { "" };
+    format!("{PAGE}{prefix}{data}")
+}
+
+/// The playlist packed for a link. Songs only on this PC (local files) can't travel and are
+/// left out.
+pub fn pack(name: &str, tracks: &[Track]) -> AppResult<(String, usize)> {
     let songs: Vec<Value> = tracks
         .iter()
         .filter(|t| t.source != LOCAL)
@@ -53,14 +72,23 @@ pub fn build(name: &str, tracks: &[Track]) -> AppResult<(String, usize)> {
     let count = songs.len();
     let data = serde_json::to_vec(&json!({ "v": FORMAT, "n": name, "t": songs }))?;
     let packed = miniz_oxide::deflate::compress_to_vec(&data, 9);
-    let prefix = if crate::is_dev() { "dev:" } else { "" };
-    Ok((format!("{PAGE}{prefix}{}", base64url(&packed)), count))
+    Ok((base64url(&packed), count))
 }
 
-/// A shared playlist as a list to import.
+/// A shared playlist as a list to import: a short link is looked up on Relay Online first.
+pub async fn read(state: &crate::AppState, link: &str) -> AppResult<RemoteList> {
+    match crate::online::short_id_for(&state.db, link) {
+        Some(id) => parse_data(&crate::online::link_data(state, id).await?),
+        None => parse(link),
+    }
+}
+
 pub fn parse(link: &str) -> AppResult<RemoteList> {
+    parse_data(data_of(link).ok_or_else(|| AppError::new("bad_file", "not a Relay playlist link"))?)
+}
+
+fn parse_data(data: &str) -> AppResult<RemoteList> {
     let bad = || AppError::new("bad_file", "not a Relay playlist link");
-    let data = data_of(link).ok_or_else(bad)?;
     let packed = unbase64url(data).ok_or_else(bad)?;
     let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, MAX_DATA_BYTES).map_err(|_| bad())?;
     let v: Value = serde_json::from_slice(&raw).map_err(|_| bad())?;
@@ -162,7 +190,8 @@ mod tests {
     fn a_link_carries_the_playlist_there_and_back() {
         let spotify = Track::imported("spotify", "4cOdK2wGLETKBW3PvgPWqT", "XXX", vec!["Lacazette".into()], Some(207_000), None, None);
         let tracks = vec![yt("dQw4w9WgXcQ", "Song A"), spotify];
-        let (link, count) = build("Rap", &tracks).unwrap();
+        let (data, count) = pack("Rap", &tracks).unwrap();
+        let link = long_link(&data);
         assert_eq!(count, 2);
         assert!(link.starts_with(PAGE));
         assert!(link.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_:/.#".contains(&b)), "nothing to escape");

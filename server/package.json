@@ -1,0 +1,12 @@
+{
+  "name": "relay-online",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check": "node --check src/index.js && node --check src/room.js && node --check src/pages.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.159.0"
+  }
+}
