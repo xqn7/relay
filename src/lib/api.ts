@@ -360,6 +360,52 @@ export interface LockStatus {
   waitSecs: number;
 }
 
+/** Relay Online: the account and what the server knows about it. */
+export interface OnlineStatus {
+  /** Whether a Relay Online server is there at all. */
+  available: boolean;
+  /** The username friends add, when this account has one. */
+  username: string | null;
+  /** Whether the library is synced. */
+  syncOn: boolean;
+  /** The server in use (the user's own, or the one this build knows). */
+  server: string | null;
+  /** When the library was last uploaded, in seconds since the epoch. */
+  syncedAt: number | null;
+}
+
+/** The server addresses: the one in use and the one this build was made with. */
+export interface OnlineServer {
+  current: string | null;
+  build: string | null;
+}
+
+/** What a friend is playing right now. */
+export interface OnlineActivity {
+  title: string;
+  artist: string;
+  cover: string | null;
+  link: string | null;
+  /** True while the song is still playing. */
+  now: boolean;
+  updatedAt: number;
+  /** The room the friend is in, when there is one. */
+  room: string | null;
+}
+
+export interface OnlineFriend {
+  username: string;
+  activity: OnlineActivity | null;
+}
+
+export interface OnlineFriends {
+  friends: OnlineFriend[];
+  /** Usernames that asked to be friends. */
+  incoming: string[];
+  /** Usernames this account asked. */
+  outgoing: string[];
+}
+
 /** A song found by a line of its lyrics. */
 export interface LyricHit {
   title: string;
@@ -396,8 +442,8 @@ function plain(t: Track): Track {
 
 export const api = {
   authState: () => invoke<Account | null>("auth_state"),
-  signUp: (email: string, password: string, keep: boolean) =>
-    invoke<{ account: Account; recoveryKey: string }>("sign_up", { email, password, keep }),
+  signUp: (email: string, password: string, keep: boolean, username: string | null = null) =>
+    invoke<{ account: Account; recoveryKey: string; onlineError: string | null }>("sign_up", { email, username, password, keep }),
   signIn: (email: string, password: string, keep: boolean) => invoke<Account>("sign_in", { email, password, keep }),
   resetPassword: (email: string, recoveryKey: string, newPassword: string) =>
     invoke<Account>("reset_password", { email, recoveryKey, newPassword }),
@@ -591,6 +637,27 @@ export const api = {
   speedDialList: () => invoke<Pin[]>("speed_dial_list"),
   speedDialSet: (pin: Pin, on: boolean) => invoke<void>("speed_dial_set", { pin, on }),
   speedDialOrder: (keys: string[]) => invoke<void>("speed_dial_order", { keys }),
+
+  // ---- Relay Online ----
+  onlineAvailable: () => invoke<boolean>("online_available"),
+  onlineServer: () => invoke<OnlineServer>("online_server"),
+  onlineServerSet: (url: string | null) => invoke<void>("online_server_set", { url }),
+  onlineStatus: () => invoke<OnlineStatus>("online_status"),
+  onlineUsernameFree: (username: string) => invoke<boolean>("online_username_free"),
+  onlineRegister: (username: string, password: string) => invoke<string>("online_register", { username, password }),
+  onlineSignIn: (username: string, password: string) => invoke<string>("online_sign_in", { username, password }),
+  onlineSignOut: () => invoke<void>("online_sign_out"),
+  onlineDelete: (password: string) => invoke<void>("online_delete", { password }),
+  onlineActivityOn: () => invoke<boolean>("online_activity_on"),
+  onlineSetActivity: (on: boolean) => invoke<void>("online_set_activity", { on }),
+  onlineFriends: () => invoke<OnlineFriends>("online_friends"),
+  onlineFriend: (action: "add" | "accept" | "remove", username: string) => invoke<void>("online_friend", { action, username }),
+  onlineSetSync: (on: boolean) => invoke<void>("online_set_sync", { on }),
+  onlineSyncNow: () => invoke<number>("online_sync_now"),
+  onlineRestore: (username: string, password: string) => invoke<Account>("online_restore", { username, password }),
+  onlineRoomCreate: () => invoke<string>("online_room_create"),
+  onlineRoomSocket: (code: string) => invoke<string>("online_room_socket", { code }),
+  onlineRoomSet: (code: string | null) => invoke<void>("online_room_set", { code }),
 };
 
 /** "1.2 GB", "340 MB". */

@@ -28,6 +28,8 @@ mod matching;
 mod media;
 mod mixes;
 mod network;
+mod online;
+mod online_commands;
 mod os_events;
 mod overlays;
 mod personal_commands;
@@ -96,6 +98,7 @@ pub struct AppState {
     pub updater: updater::Updater,
     pub reports: report::Reports,
     pub lock: applock::Lock,
+    pub online: online::Online,
     /// A relay:// playlist link to open once the page is ready (see take_open_link).
     pub open_link: Mutex<Option<String>>,
     /// The library file was damaged at start and set aside (see Db::open_checked).
@@ -231,7 +234,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         updater: updater::Updater::new(&local_dir),
         reports: report::Reports::default(),
         lock: applock::Lock::default(),
-        open_link: Mutex::new(std::env::args().find(|a| sharelink::is_share_link(a))),
+        online: online::Online::default(),
+        open_link: Mutex::new(std::env::args().find(|a| sharelink::is_share_link_with(a, online::configured(&db).as_deref()))),
         library_damaged: AtomicBool::new(library_damaged),
         youtube_account: youtube_account::YouTubeAccount::load(),
         yt: YouTube::new(&local_dir.join("youtube"), tools.clone(), http.clone())?,
@@ -292,6 +296,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             backup::schedule(&state);
             backup::watch(&state);
             check_ytdlp(&state).await;
+            online::ping(&state);
             // ffmpeg a minute in, so the first video import or MP3 export doesn't wait for it.
             tokio::time::sleep(FFMPEG_PREFETCH_DELAY).await;
             if state.net.online() && !desktop::is_game(&state) {
@@ -374,11 +379,12 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // A shared playlist link clicked while Relay runs: Windows starts a second Relay
             // with it, which hands it over here.
-            if let Some(link) = args.iter().find(|a| sharelink::is_share_link(a)) {
-                if let Some(state) = app.try_state::<Arc<AppState>>() {
+            if let Some(state) = app.try_state::<Arc<AppState>>() {
+                let server = online::configured(&state.db);
+                if let Some(link) = args.iter().find(|a| sharelink::is_share_link_with(a, server.as_deref())) {
                     *state.open_link.lock().unwrap_or_else(|p| p.into_inner()) = Some(link.clone());
+                    let _ = app.emit("open-link", ());
                 }
-                let _ = app.emit("open-link", ());
             }
             show_main(app)
         }))
@@ -421,6 +427,25 @@ pub fn run() {
             commands::account_change_password,
             commands::account_new_recovery_key,
             commands::history_clear,
+            online_commands::online_available,
+            online_commands::online_server,
+            online_commands::online_server_set,
+            online_commands::online_status,
+            online_commands::online_username_free,
+            online_commands::online_register,
+            online_commands::online_sign_in,
+            online_commands::online_sign_out,
+            online_commands::online_delete,
+            online_commands::online_activity_on,
+            online_commands::online_set_activity,
+            online_commands::online_friends,
+            online_commands::online_friend,
+            online_commands::online_set_sync,
+            online_commands::online_sync_now,
+            online_commands::online_restore,
+            online_commands::online_room_create,
+            online_commands::online_room_socket,
+            online_commands::online_room_set,
             commands::lock_status,
             commands::lock_set_pin,
             commands::lock_off,

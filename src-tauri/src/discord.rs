@@ -254,6 +254,8 @@ mod tests {
             cover: Some("https://lh3.googleusercontent.com/abc=w544-h544".into()),
             duration_ms: 180_000,
             artist_id: None,
+            source: None,
+            source_id: None,
             links: SongLinks {
                 youtube: Some("https://music.youtube.com/watch?v=hwZNL7QVJjE".into()),
                 soundcloud: None,

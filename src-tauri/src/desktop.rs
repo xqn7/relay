@@ -22,7 +22,7 @@ pub struct Desktop {
     pub now: Mutex<Option<NowPlaying>>,
     pub playing: AtomicBool,
     /// Position and length at the last report, for Discord's timeline.
-    position: Mutex<(u64, u64)>,
+    pub position: Mutex<(u64, u64)>,
     /// A fullscreen game is in front and Game mode is on.
     pub game: AtomicBool,
     pub awake: KeepAwake,
@@ -62,6 +62,7 @@ pub fn on_track(state: &Arc<AppState>, np: NowPlaying) {
     *state.desktop.now.lock().unwrap_or_else(|p| p.into_inner()) = Some(np);
     tray::refresh(&state.app);
     refresh_discord(state);
+    crate::online::on_playback(state);
 }
 
 pub fn on_state(state: &Arc<AppState>, playing: bool, position_ms: u64, duration_ms: u64) {
@@ -74,6 +75,7 @@ pub fn on_state(state: &Arc<AppState>, playing: bool, position_ms: u64, duration
         d.awake.set(playing);
         crate::taskbar::set_playing(&state.app, playing);
         tray::refresh(&state.app);
+        crate::online::on_playback(state);
     }
     refresh_discord(state);
 }
