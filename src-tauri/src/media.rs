@@ -38,6 +38,11 @@ pub struct NowPlaying {
     /// Links to the song on each service it's known on (Discord's profile buttons).
     #[serde(default)]
     pub links: SongLinks,
+    /// The service the song plays from and its id there, so friends can play the same song.
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
 }
 
 #[derive(Clone, Default, Deserialize)]

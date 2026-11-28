@@ -314,12 +314,24 @@ pub fn trash_purge_expired(state: St) -> AppResult<()> {
 
 // ---- imports --------------------------------------------------------------------------
 
-/// "Copy share link": the playlist as a relay:// link, and how many songs it carries.
-/// Imported songs travel as the version they play from, so the friend's Relay needn't match them.
+/// "Copy share link": a short link through Relay Online when it's reachable, else the long
+/// link that carries the whole playlist; and how many songs it holds. Imported songs travel
+/// as the version they play from, so the friend's Relay needn't match them.
 #[tauri::command]
-pub fn playlist_share_link(state: St, id: String) -> AppResult<(String, usize)> {
-    let account = current(&state)?.id;
-    let detail = library::playlist_detail(&state.db, &account, &id)?;
+pub async fn playlist_share_link(state: St<'_>, id: String) -> AppResult<(String, usize)> {
+    let (data, count) = share_data(&state, &id)?;
+    if crate::online::available(&state.db) {
+        match crate::online::short_link(&state, &data).await {
+            Ok(link) => return Ok((link, count)),
+            Err(e) => eprintln!("short link unavailable, using the long one: {e}"),
+        }
+    }
+    Ok((crate::sharelink::long_link(&data), count))
+}
+
+fn share_data(state: &St<'_>, id: &str) -> AppResult<(String, usize)> {
+    let account = current(state)?.id;
+    let detail = library::playlist_detail(&state.db, &account, id)?;
     let mut tracks = Vec::with_capacity(detail.items.len());
     for item in detail.items {
         let t = item.track;
@@ -330,7 +342,7 @@ pub fn playlist_share_link(state: St, id: String) -> AppResult<(String, usize)> 
         };
         tracks.push(played);
     }
-    crate::sharelink::build(&detail.playlist.name, &tracks)
+    crate::sharelink::pack(&detail.playlist.name, &tracks)
 }
 
 /// A shared link Relay was opened with (or that arrived while it ran), once.

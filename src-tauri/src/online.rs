@@ -1,0 +1,618 @@
+//! Relay Online: a unique username (picked at sign-up) that friends add, what friends listen
+//! to, encrypted library sync between PCs, short share links, listen-together rooms and an
+//! anonymous install count. The server is the Cloudflare Worker in `server/`.
+//!
+//! The password never leaves this PC: two keys are derived from it with Argon2. One proves
+//! the account to the server (which keeps only its hash); the other encrypts the synced
+//! library, so the server can't read it. The session token and the sync key are kept in
+//! Windows' Credential Manager, per local account.
+
+use crate::error::{AppError, AppResult};
+use crate::AppState;
+use argon2::Argon2;
+use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// The server's address, set at build time from `server/url.txt`.
+const URL: Option<&str> = option_env!("RELAY_ONLINE_URL");
+const TIMEOUT: Duration = Duration::from_secs(20);
+/// Sync blobs start with this, then a 24-byte nonce, then the encrypted, compressed library.
+const SYNC_MAGIC: &[u8; 4] = b"RLS1";
+/// Library changes are uploaded after things have been quiet this long.
+const SYNC_SETTLE: Duration = Duration::from_secs(90);
+/// Activity changes (play, pause, next song) are sent after this, so skipping fast sends one.
+const ACTIVITY_SETTLE: Duration = Duration::from_millis(1500);
+/// The install count is refreshed at most this often.
+const PING_EVERY_SECS: i64 = 24 * 3600;
+
+#[derive(Default)]
+pub struct Online {
+    activity_seq: AtomicU64,
+    sync_seq: AtomicU64,
+    /// The listen-together room this account is in, shown to friends so they can join.
+    room: Mutex<Option<String>>,
+}
+
+pub fn base(db: &crate::db::Db) -> AppResult<String> {
+    configured(db).ok_or_else(|| AppError::new("online_unavailable", "this build has no Relay Online address"))
+}
+
+/// The address in use: the one this build knows, or one the user set for a server of their
+/// own. Only https, and loopback for a Worker running on this PC.
+pub fn configured(db: &crate::db::Db) -> Option<String> {
+    let own = db.device_get("online.url").ok().flatten().map(|u| u.trim().trim_end_matches('/').to_string());
+    let build = URL.map(|u| u.trim().trim_end_matches('/').to_string());
+    own.into_iter().chain(build).find(|u| valid_base(u))
+}
+
+/// The address this build was made with (empty when it has none).
+pub fn build_address() -> Option<String> {
+    URL.map(|u| u.trim().trim_end_matches('/').to_string())
+}
+
+fn valid_base(u: &str) -> bool {
+    u.starts_with("https://") || u.starts_with("http://127.0.0.1") || u.starts_with("http://localhost")
+}
+
+/// Sets (or clears) the address of a server of the user's own.
+pub fn set_address(db: &crate::db::Db, url: Option<&str>) -> AppResult<()> {
+    let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
+        return db.device_delete("online.url");
+    };
+    let url = url.trim_end_matches('/');
+    if !valid_base(url) {
+        return Err(AppError::new("bad_url", ""));
+    }
+    db.device_set("online.url", url)
+}
+
+pub fn available(db: &crate::db::Db) -> bool {
+    configured(db).is_some()
+}
+
+// ---- keys ----------------------------------------------------------------------------------
+
+fn derive(username: &str, password: &str, purpose: &str) -> AppResult<[u8; 32]> {
+    let salt: [u8; 32] = Sha256::digest(format!("relay-online-{purpose}:{}", username.to_lowercase())).into();
+    let mut out = [0u8; 32];
+    Argon2::default().hash_password_into(password.as_bytes(), &salt[..16], &mut out).map_err(|e| AppError::new("internal", e.to_string()))?;
+    Ok(out)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    s.len().is_multiple_of(2).then(|| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()).flatten()
+}
+
+/// The key that proves the account to the server.
+pub fn auth_key(username: &str, password: &str) -> AppResult<String> {
+    Ok(hex(&derive(username, password, "auth")?))
+}
+
+fn sync_key(username: &str, password: &str) -> AppResult<[u8; 32]> {
+    derive(username, password, "sync")
+}
+
+/// What friends type: 3–20 letters, digits, "_" or ".", starting with a letter or digit.
+pub fn valid_username(name: &str) -> bool {
+    let n = name.trim();
+    (3..=20).contains(&n.chars().count())
+        && n.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+}
+
+// ---- what's stored on this PC ----------------------------------------------------------------
+
+fn token_name(account: &str) -> String {
+    format!("online.{account}.token")
+}
+fn key_name(account: &str) -> String {
+    format!("online.{account}.sync")
+}
+fn user_setting(account: &str) -> String {
+    format!("online.user.{account}")
+}
+fn sync_setting(account: &str) -> String {
+    format!("online.sync.{account}")
+}
+
+/// The username linked to a local account, if any.
+pub fn username(state: &AppState, account: &str) -> Option<String> {
+    state.db.device_get(&user_setting(account)).ok().flatten()
+}
+
+fn token(account: &str) -> AppResult<String> {
+    crate::secrets::get(&token_name(account)).ok_or_else(|| AppError::new("online_signed_out", "not signed in to Relay Online"))
+}
+
+/// Keeps what this PC needs to use the online account without asking for the password again.
+fn remember(state: &AppState, account: &str, username: &str, token: &str, key: &[u8; 32]) -> AppResult<()> {
+    crate::secrets::set(&token_name(account), token)?;
+    crate::secrets::set(&key_name(account), &hex(key))?;
+    state.db.device_set(&user_setting(account), username)?;
+    Ok(())
+}
+
+pub fn forget(state: &AppState, account: &str) {
+    crate::secrets::delete(&token_name(account));
+    crate::secrets::delete(&key_name(account));
+    let _ = state.db.device_delete(&user_setting(account));
+    let _ = state.db.device_delete(&sync_setting(account));
+}
+
+pub fn sync_on(state: &AppState, account: &str) -> bool {
+    username(state, account).is_some() && state.db.device_get(&sync_setting(account)).ok().flatten().as_deref() != Some("0")
+}
+
+pub fn set_sync(state: &AppState, account: &str, on: bool) -> AppResult<()> {
+    state.db.device_set(&sync_setting(account), if on { "1" } else { "0" })
+}
+
+// ---- talking to the server -------------------------------------------------------------------
+
+/// The server's error codes, as the app knows them (anything else is a service problem).
+fn server_code(code: &str) -> &'static str {
+    match code {
+        "username_taken" => "username_taken",
+        "bad_username" => "bad_username",
+        "wrong_login" => "wrong_login",
+        "too_many_tries" => "too_many_tries",
+        "no_user" => "no_user",
+        "self" => "self_friend",
+        "no_request" => "not_found",
+        "signed_out" => "online_signed_out",
+        "no_sync" => "no_sync",
+        "too_large" => "too_large",
+        "no_room" => "no_room",
+        "not_found" => "not_found",
+        "too_many" => "too_many",
+        _ => "service_error",
+    }
+}
+
+async fn call(state: &AppState, method: Method, path: &str, auth: Option<&str>, body: Option<Value>) -> AppResult<Value> {
+    let url = format!("{}{path}", base(&state.db)?);
+    let mut req = state.http.client.request(method, &url).timeout(TIMEOUT);
+    if let Some(t) = auth {
+        req = req.bearer_auth(t);
+    }
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req.send().await?;
+    let status = resp.status();
+    let value: Value = resp.json().await.unwrap_or(Value::Null);
+    if status.is_success() {
+        return Ok(value);
+    }
+    let code = value["error"].as_str().unwrap_or("");
+    Err(AppError::new(server_code(code), format!("Relay Online: HTTP {status} {code}")))
+}
+
+async fn call_as(state: &AppState, account: &str, method: Method, path: &str, body: Option<Value>) -> AppResult<Value> {
+    let t = token(account)?;
+    let result = call(state, method, path, Some(&t), body).await;
+    if matches!(&result, Err(e) if e.code == "online_signed_out") {
+        // Signed out on the server (password changed elsewhere, account deleted): forget it here.
+        forget(state, account);
+    }
+    result
+}
+
+// ---- account ---------------------------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub available: bool,
+    pub username: Option<String>,
+    pub sync_on: bool,
+    /// The address in use (a server of the user's own, or the one this build knows).
+    pub server: Option<String>,
+    /// When the library was last uploaded, in seconds since the epoch.
+    pub synced_at: Option<i64>,
+}
+
+/// When the library was last uploaded, in seconds since the epoch.
+fn synced_at(state: &AppState, account: &str) -> Option<i64> {
+    state.db.device_get(&format!("online.synced.{account}")).ok().flatten().and_then(|v| v.parse().ok())
+}
+
+pub fn status(state: &AppState, account: &str) -> Status {
+    Status { available: available(&state.db), username: username(state, account), sync_on: sync_on(state, account), server: configured(&state.db), synced_at: synced_at(state, account) }
+}
+
+pub async fn username_free(state: &AppState, name: &str) -> AppResult<bool> {
+    if !valid_username(name) {
+        return Ok(false);
+    }
+    let path = format!("/v1/account/available?u={}", crate::util::encode_query(name.trim()));
+    Ok(call(state, Method::GET, &path, None, None).await?["available"].as_bool() == Some(true))
+}
+
+/// Creates the online account (at sign-up, or later from Settings) and links it to `account`.
+pub async fn register(state: &AppState, account: &str, name: &str, password: &str) -> AppResult<String> {
+    if !valid_username(name) {
+        return Err(AppError::new("bad_username", ""));
+    }
+    let name = name.trim().to_string();
+    let (auth, key) = keys(&name, password).await?;
+    let r = call(state, Method::POST, "/v1/account/register", None, Some(json!({ "username": name, "authKey": auth }))).await?;
+    let token = r["token"].as_str().ok_or_else(|| AppError::new("bad_response", "no token"))?;
+    let shown = r["username"].as_str().unwrap_or(&name).to_string();
+    remember(state, account, &shown, token, &key)?;
+    Ok(shown)
+}
+
+/// Links an existing online account to `account` (a second PC, or after signing out).
+pub async fn sign_in(state: &AppState, account: &str, name: &str, password: &str) -> AppResult<String> {
+    let name = name.trim().to_string();
+    let (auth, key) = keys(&name, password).await?;
+    let r = call(state, Method::POST, "/v1/account/login", None, Some(json!({ "username": name, "authKey": auth }))).await?;
+    let token = r["token"].as_str().ok_or_else(|| AppError::new("bad_response", "no token"))?;
+    let shown = r["username"].as_str().unwrap_or(&name).to_string();
+    remember(state, account, &shown, token, &key)?;
+    Ok(shown)
+}
+
+/// Argon2 is deliberately slow; both keys are made off the async workers.
+async fn keys(name: &str, password: &str) -> AppResult<(String, [u8; 32])> {
+    let (n, p) = (name.to_string(), password.to_string());
+    tokio::task::spawn_blocking(move || Ok((auth_key(&n, &p)?, sync_key(&n, &p)?)))
+        .await
+        .map_err(|e| AppError::new("internal", e.to_string()))?
+}
+
+pub async fn sign_out(state: &AppState, account: &str) {
+    if let Ok(t) = token(account) {
+        let _ = call(state, Method::POST, "/v1/account/logout", Some(&t), None).await;
+    }
+    forget(state, account);
+}
+
+pub async fn delete_account(state: &AppState, account: &str) -> AppResult<()> {
+    call_as(state, account, Method::DELETE, "/v1/account", None).await?;
+    forget(state, account);
+    Ok(())
+}
+
+/// After the local password changed: the online keys follow, and the library is re-encrypted.
+pub async fn change_password(state: &Arc<AppState>, account: &str, old: &str, new: &str) -> AppResult<()> {
+    let Some(name) = username(state, account) else { return Ok(()) };
+    let (old_auth, _) = keys(&name, old).await?;
+    let (new_auth, new_key) = keys(&name, new).await?;
+    call_as(state, account, Method::POST, "/v1/account/password", Some(json!({ "oldAuthKey": old_auth, "newAuthKey": new_auth }))).await?;
+    crate::secrets::set(&key_name(account), &hex(&new_key))?;
+    sync_soon(state, account);
+    Ok(())
+}
+
+pub async fn set_activity_on(state: &AppState, account: &str, on: bool) -> AppResult<()> {
+    call_as(state, account, Method::PUT, "/v1/account/settings", Some(json!({ "activityOn": on }))).await?;
+    Ok(())
+}
+
+pub async fn activity_on(state: &AppState, account: &str) -> AppResult<bool> {
+    Ok(call_as(state, account, Method::GET, "/v1/account", None).await?["activityOn"].as_bool().unwrap_or(true))
+}
+
+// ---- friends ---------------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Friends {
+    pub friends: Vec<Friend>,
+    pub incoming: Vec<String>,
+    pub outgoing: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Friend {
+    pub username: String,
+    pub activity: Option<Activity>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    pub title: String,
+    pub artist: String,
+    pub cover: Option<String>,
+    pub link: Option<String>,
+    pub now: bool,
+    pub updated_at: i64,
+    pub room: Option<String>,
+    /// The service the song plays from and its id there (so it can be played in Relay).
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
+}
+
+pub async fn friends(state: &AppState, account: &str) -> AppResult<Friends> {
+    let v = call_as(state, account, Method::GET, "/v1/friends", None).await?;
+    serde_json::from_value(v).map_err(|e| AppError::new("bad_response", e.to_string()))
+}
+
+/// "add", "accept" or "remove" (also declines a request, or takes one back).
+pub async fn friend_action(state: &AppState, account: &str, action: &str, name: &str) -> AppResult<()> {
+    let path = match action {
+        "add" => "/v1/friends/request",
+        "accept" => "/v1/friends/accept",
+        "remove" => "/v1/friends/remove",
+        _ => return Err(AppError::new("invalid_input", "unknown friend action")),
+    };
+    if !valid_username(name) {
+        return Err(AppError::new("no_user", ""));
+    }
+    call_as(state, account, Method::POST, path, Some(json!({ "username": name.trim() }))).await?;
+    Ok(())
+}
+
+// ---- activity (what friends see) -------------------------------------------------------------
+
+/// Called on a new song, play or pause. Sent shortly after, once, unless the session is private
+/// or this account isn't online.
+pub fn on_playback(state: &Arc<AppState>) {
+    let Ok(account) = crate::commands::current(state).map(|a| a.id) else { return };
+    if username(state, &account).is_none() {
+        return;
+    }
+    let seq = state.online.activity_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(ACTIVITY_SETTLE).await;
+        if state.online.activity_seq.load(Ordering::SeqCst) != seq {
+            return;
+        }
+        let private = state.private.load(Ordering::Relaxed);
+        let body = if private { None } else { activity_body(&state) };
+        let result = match body {
+            Some(b) => call_as(&state, &account, Method::PUT, "/v1/activity", Some(b)).await,
+            None => call_as(&state, &account, Method::DELETE, "/v1/activity", None).await,
+        };
+        if let Err(e) = result {
+            eprintln!("activity not sent: {e}");
+        }
+    });
+}
+
+fn activity_body(state: &AppState) -> Option<Value> {
+    let np = state.desktop.now.lock().unwrap_or_else(|p| p.into_inner()).clone()?;
+    let playing = state.desktop.playing.load(Ordering::SeqCst);
+    let (position, duration) = *state.desktop.position.lock().unwrap_or_else(|p| p.into_inner());
+    let now = crate::util::now_secs() * 1000;
+    let link = np.links.youtube.clone().or(np.links.soundcloud.clone()).or(np.links.spotify.clone());
+    let cover = np.cover.clone().filter(|c| c.starts_with("https://"));
+    let room = state.online.room.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    Some(json!({
+        "title": np.title, "artist": np.artist, "cover": cover, "link": link, "playing": playing,
+        "startedAt": now - position as i64, "durationMs": duration.max(np.duration_ms), "room": room,
+        "source": np.source, "sourceId": np.source_id,
+    }))
+}
+
+pub fn set_room(state: &Arc<AppState>, room: Option<String>) {
+    *state.online.room.lock().unwrap_or_else(|p| p.into_inner()) = room;
+    on_playback(state);
+}
+
+// ---- sync ------------------------------------------------------------------------------------
+
+fn sync_cipher(account: &str) -> AppResult<XChaCha20Poly1305> {
+    let key = crate::secrets::get(&key_name(account)).and_then(|k| unhex(&k)).filter(|k| k.len() == 32).ok_or_else(|| AppError::new("online_signed_out", "no sync key"))?;
+    XChaCha20Poly1305::new_from_slice(&key).map_err(|e| AppError::new("internal", e.to_string()))
+}
+
+fn seal(account: &str, plain: &[u8]) -> AppResult<Vec<u8>> {
+    let cipher = sync_cipher(account)?;
+    let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+    let packed = miniz_oxide::deflate::compress_to_vec(plain, 6);
+    let sealed = cipher.encrypt(&nonce, packed.as_slice()).map_err(|_| AppError::new("internal", "encryption failed"))?;
+    Ok([SYNC_MAGIC.as_slice(), nonce.as_slice(), sealed.as_slice()].concat())
+}
+
+fn open(key: &[u8; 32], blob: &[u8]) -> AppResult<Vec<u8>> {
+    let bad = || AppError::new("bad_file", "the synced library can't be opened with this password");
+    if blob.len() < 28 || &blob[..4] != SYNC_MAGIC {
+        return Err(bad());
+    }
+    let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(|e| AppError::new("internal", e.to_string()))?;
+    let packed = cipher.decrypt(XNonce::from_slice(&blob[4..28]), &blob[28..]).map_err(|_| bad())?;
+    miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, 64 * 1024 * 1024).map_err(|_| bad())
+}
+
+/// The library changed: upload it once things have been quiet for a bit.
+pub fn sync_soon(state: &Arc<AppState>, account: &str) {
+    if !sync_on(state, account) {
+        return;
+    }
+    let seq = state.online.sync_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let (state, account) = (state.clone(), account.to_string());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SYNC_SETTLE).await;
+        if state.online.sync_seq.load(Ordering::SeqCst) == seq {
+            if let Err(e) = upload(&state, &account).await {
+                eprintln!("sync upload failed: {e}");
+            }
+        }
+    });
+}
+
+pub async fn upload(state: &AppState, account: &str) -> AppResult<i64> {
+    let plain = serde_json::to_vec(&crate::backup::export_account(&state.db, account)?)?;
+    let blob = seal(account, &plain)?;
+    let url = format!("{}/v1/sync", base(&state.db)?);
+    let resp = state.http.client.put(&url).bearer_auth(token(account)?).timeout(Duration::from_secs(60)).body(blob).send().await?;
+    if !resp.status().is_success() {
+        let code: Value = resp.json().await.unwrap_or(Value::Null);
+        return Err(AppError::new(server_code(code["error"].as_str().unwrap_or("")), "sync upload refused"));
+    }
+    let updated = crate::util::now_secs();
+    state.db.device_set(&format!("online.synced.{account}"), &updated.to_string())?;
+    Ok(updated)
+}
+
+/// A new PC: signs in to the online account, downloads the synced library and restores it.
+/// Returns the local account that now holds it.
+pub async fn restore(state: &AppState, name: &str, password: &str) -> AppResult<String> {
+    let name = name.trim().to_string();
+    let (auth, key) = keys(&name, password).await?;
+    let r = call(state, Method::POST, "/v1/account/login", None, Some(json!({ "username": name, "authKey": auth }))).await?;
+    let token = r["token"].as_str().ok_or_else(|| AppError::new("bad_response", "no token"))?.to_string();
+    let shown = r["username"].as_str().unwrap_or(&name).to_string();
+    let url = format!("{}/v1/sync", base(&state.db)?);
+    let resp = state.http.client.get(&url).bearer_auth(&token).timeout(Duration::from_secs(60)).send().await?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(AppError::new("no_sync", "nothing synced yet"));
+    }
+    crate::http::check_status(&resp)?;
+    let blob = resp.bytes().await?;
+    let backup: Value = serde_json::from_slice(&open(&key, &blob)?).map_err(|_| AppError::new("bad_file", "not a Relay library"))?;
+    let account = backup["tables"]["accounts"][0]["id"].as_str().ok_or_else(|| AppError::new("bad_file", "no account in the library"))?.to_string();
+    crate::backup::restore(&state.db, &backup)?;
+    remember(state, &account, &shown, &token, &key)?;
+    Ok(account)
+}
+
+// ---- short share links -------------------------------------------------------------------------
+
+/// Stores a packed playlist and returns its short link (`<server>/p/<id>`).
+pub async fn short_link(state: &AppState, data: &str) -> AppResult<String> {
+    let r = call(state, Method::POST, "/v1/links", None, Some(json!({ "data": data }))).await?;
+    let id = r["id"].as_str().filter(|i| i.len() == 7 && i.chars().all(|c| c.is_ascii_alphanumeric())).ok_or_else(|| AppError::new("bad_response", "no link id"))?;
+    Ok(format!("{}/p/{id}", base(&state.db)?))
+}
+
+/// The packed playlist behind a short link's id.
+pub async fn link_data(state: &AppState, id: &str) -> AppResult<String> {
+    if id.len() != 7 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(AppError::new("not_found", "bad link id"));
+    }
+    let r = call(state, Method::GET, &format!("/v1/links/{id}"), None, None).await?;
+    r["data"].as_str().map(str::to_string).ok_or_else(|| AppError::new("bad_response", "no link data"))
+}
+
+/// The short link's id, from `<server>/p/<id>` or `relay://link/<id>`.
+pub fn short_id(link: &str) -> Option<&str> {
+    short_id_at(link, URL)
+}
+
+/// The same, for the server this PC is set to use.
+pub fn short_id_for<'a>(db: &crate::db::Db, link: &'a str) -> Option<&'a str> {
+    short_id_at(link, configured(db).as_deref())
+}
+
+pub fn short_id_at<'a>(link: &'a str, server: Option<&str>) -> Option<&'a str> {
+    let t = link.trim();
+    let id = t.strip_prefix("relay://link/").or_else(|| t.strip_prefix("relay-dev://link/")).or_else(|| server.and_then(|u| t.strip_prefix(u)).and_then(|r| r.strip_prefix("/p/")))?;
+    let id = id.trim_end_matches('/');
+    (id.len() == 7 && id.chars().all(|c| c.is_ascii_alphanumeric())).then_some(id)
+}
+
+// ---- listen together ---------------------------------------------------------------------------
+
+pub async fn room_create(state: &AppState, account: &str) -> AppResult<String> {
+    let r = call_as(state, account, Method::POST, "/v1/rooms", None).await?;
+    r["code"].as_str().map(str::to_string).ok_or_else(|| AppError::new("bad_response", "no room code"))
+}
+
+/// The WebSocket address the page opens for a room: a one-minute ticket, never the token.
+pub async fn room_socket(state: &AppState, account: &str, code: &str) -> AppResult<String> {
+    let code = code.trim().to_uppercase();
+    if code.len() != 6 || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(AppError::new("no_room", ""));
+    }
+    let r = call_as(state, account, Method::POST, &format!("/v1/rooms/{code}/ticket"), None).await?;
+    let ticket = r["ticket"].as_str().ok_or_else(|| AppError::new("bad_response", "no ticket"))?;
+    let ws = base(&state.db)?.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
+    Ok(format!("{ws}/v1/rooms/{code}/ws?ticket={}", crate::util::encode_query(ticket)))
+}
+
+// ---- install count -----------------------------------------------------------------------------
+
+/// Once a day at most: a random id for this install and the version. Nothing about the person.
+pub fn ping(state: &Arc<AppState>) {
+    if !available(&state.db) {
+        return;
+    }
+    let last: i64 = state.db.device_get("online.pinged").ok().flatten().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let now = crate::util::now_secs();
+    if now - last < PING_EVERY_SECS {
+        return;
+    }
+    let state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        let id = match state.db.device_get("online.install").ok().flatten() {
+            Some(id) => id,
+            None => {
+                let id = crate::util::uuid_v4();
+                let _ = state.db.device_set("online.install", &id);
+                id
+            }
+        };
+        let mut version = state.app.package_info().version.to_string();
+        if crate::is_dev() {
+            version.push_str("-dev");
+        }
+        match call(&state, Method::POST, "/v1/ping", None, Some(json!({ "install": id, "version": version }))).await {
+            Ok(_) => {
+                let _ = state.db.device_set("online.pinged", &now.to_string());
+            }
+            Err(e) => eprintln!("install count not sent: {e}"),
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usernames() {
+        for ok in ["xqn7", "kolja.fan", "a_b", "Rap123"] {
+            assert!(valid_username(ok), "{ok}");
+        }
+        for bad in ["ab", "_start", "has space", "toolong_toolong_toolong", "ümlaut", ""] {
+            assert!(!valid_username(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn keys_depend_on_name_and_password_not_case() {
+        let a = auth_key("XQN7", "password1").unwrap();
+        assert_eq!(a, auth_key("xqn7", "password1").unwrap());
+        assert_ne!(a, auth_key("xqn7", "password2").unwrap());
+        assert_ne!(a, hex(&sync_key("xqn7", "password1").unwrap()), "the server never gets the sync key");
+        assert_eq!(a.len(), 64);
+    }
+
+    #[test]
+    fn synced_library_opens_only_with_its_key() {
+        let key = sync_key("xqn7", "password1").unwrap();
+        let cipher = XChaCha20Poly1305::new_from_slice(&key).unwrap();
+        let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+        let packed = miniz_oxide::deflate::compress_to_vec(b"{\"library\":1}", 6);
+        let blob = [SYNC_MAGIC.as_slice(), nonce.as_slice(), cipher.encrypt(&nonce, packed.as_slice()).unwrap().as_slice()].concat();
+        assert_eq!(open(&key, &blob).unwrap(), b"{\"library\":1}");
+        let wrong = sync_key("xqn7", "password2").unwrap();
+        assert_eq!(open(&wrong, &blob).unwrap_err().code, "bad_file");
+    }
+
+    #[test]
+    fn short_ids() {
+        assert_eq!(short_id("relay://link/AbC2345"), Some("AbC2345"));
+        assert_eq!(short_id("relay://link/bad"), None);
+    }
+}

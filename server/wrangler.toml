@@ -1,0 +1,26 @@
+# Relay Online: the small server behind usernames, friends, sync, short share links,
+# listen-together rooms and install counts. Secrets (TICKET_SECRET, ADMIN_KEY) are set with
+# `wrangler secret put` from files outside the repository, never written here.
+name = "relay"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+account_id = "c825c54309279f3f2feda672cdd00b37"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "relay"
+database_id = "0de0d9ae-5fb2-4792-9338-d6c5b5d04bb3"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "SYNC"
+id = "a822b72e27074d069581256fd5bd6c3e"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

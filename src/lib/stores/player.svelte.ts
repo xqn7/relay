@@ -69,6 +69,8 @@ class Player {
   skipSections = $state<[number, number][]>([]);
   /** Called after the volume changed (the output device remembers it). */
   onVolumeChange: (() => void) | null = null;
+  /** Called when the song, the play state or the position changed (a room follows it). */
+  onPlaybackChange: ((reason: "track" | "state" | "seek") => void) | null = null;
 
   readonly engine: AudioEngine;
   /** A clip preview stops here. */
@@ -99,6 +101,7 @@ class Player {
         this.playing = playing;
         this.buffering = buffering;
         this.syncMedia();
+        this.onPlaybackChange?.("state");
       },
       error: (reason) => this.onError(reason),
       nearEnd: () => this.preloadNext(),
@@ -369,6 +372,7 @@ class Player {
     this.engine.seek(target);
     this.preloadedUid = null;
     this.syncMedia(true);
+    this.onPlaybackChange?.("seek");
     this.scheduleSave();
   }
 
@@ -409,6 +413,7 @@ class Player {
     this.positionMs = startMs;
     this.durationMs = item.track.durationMs ?? 0;
     api.mediaTrack(mediaInfo(item.track)).catch(() => {});
+    this.onPlaybackChange?.("track");
     this.warmCover(item.track);
     // Before resolving: a radio must keep its supply up even when this song can't play.
     this.topUpRadio();

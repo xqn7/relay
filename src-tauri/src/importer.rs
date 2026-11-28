@@ -96,8 +96,8 @@ pub async fn read(state: &Arc<AppState>, url: &str) -> AppResult<RemoteList> {
             return Ok(list.clone());
         }
     }
-    if crate::sharelink::is_share_link(url) {
-        let list = crate::sharelink::parse(url)?;
+    if crate::sharelink::is_share_link_at(state, url) {
+        let list = crate::sharelink::read(state, url).await?;
         lock(&state.imports.previews).insert(url.to_string(), (Instant::now(), list.clone()));
         return Ok(list);
     }

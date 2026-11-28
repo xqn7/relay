@@ -9,5 +9,11 @@ fn main() {
             println!("cargo:rustc-env=RELAY_REPORT_WEBHOOK={}", url.trim());
         }
     }
+    // Relay Online's address; without the file the online features say they're unavailable.
+    let url_file = std::path::Path::new("../server/url.txt");
+    println!("cargo:rerun-if-changed={}", url_file.display());
+    if let Ok(url) = std::fs::read_to_string(url_file) {
+        println!("cargo:rustc-env=RELAY_ONLINE_URL={}", url.trim().trim_end_matches('/'));
+    }
     tauri_build::build()
 }

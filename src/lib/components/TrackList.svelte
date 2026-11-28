@@ -120,6 +120,8 @@
   }
 
   function activate(i: number) {
+    // Double-clicking the song that's playing pauses it (and again resumes), like its play button.
+    if (player.current?.track.id === tracks[i].id) return player.toggle();
     if (settings.values.doubleClick === "queue") player.activate(tracks, i);
     else player.playTracks(tracks, i, playlistId);
   }
@@ -219,6 +221,7 @@
     hidden={hiddenNow?.has(track.id) ?? false}
     onselect={(e) => select(e, i)}
     onactivate={() => activate(i)}
+    onplay={() => player.playTracks(tracks, i, playlistId)}
     onmenu={(e) => menuFor(e, i)}
     onpress={(e) => press(e, i)} />
 {/snippet}
