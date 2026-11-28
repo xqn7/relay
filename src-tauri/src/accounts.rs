@@ -225,6 +225,11 @@ fn remember(db: &Db, account: &Account, keep: bool) -> AppResult<()> {
     }
 }
 
+/// Keeps an account signed in on this PC (after restoring it from Relay Online).
+pub fn remember_signed_in(db: &Db, id: &str) -> AppResult<()> {
+    db.device_set(SIGNED_IN_KEY, id)
+}
+
 pub fn remembered(db: &Db) -> AppResult<Option<Account>> {
     let Some(id) = db.device_get(SIGNED_IN_KEY)? else { return Ok(None) };
     by_id(db, &id)

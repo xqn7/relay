@@ -102,6 +102,37 @@ pub fn export(db: &Db) -> AppResult<Value> {
     })
 }
 
+/// One account's library only, for Relay Online sync: other people's accounts on this PC
+/// never leave it. Songs and matches are limited to the ones this account uses.
+pub fn export_account(db: &Db, account: &str) -> AppResult<Value> {
+    const USED: &str = "SELECT track_id FROM likes WHERE account_id=?1 UNION SELECT track_id FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlists WHERE account_id=?1) UNION SELECT track_id FROM plays WHERE account_id=?1 UNION SELECT track_id FROM offline WHERE account_id=?1 UNION SELECT track_id FROM trims WHERE account_id=?1";
+    db.with(|c| {
+        let mut tables = Map::new();
+        for t in TABLES {
+            let filter = match *t {
+                "accounts" => "WHERE id=?1".to_string(),
+                "playlist_items" => "WHERE playlist_id IN (SELECT id FROM playlists WHERE account_id=?1)".to_string(),
+                // The songs themselves, and the versions imported songs play from.
+                "tracks" => format!("WHERE id IN ({USED}) OR id IN (SELECT track_id FROM matches WHERE source || ':' || source_id IN ({USED}))"),
+                "lyrics" => format!("WHERE user_edited=1 AND track_id IN ({USED})"),
+                "matches" => format!("WHERE source || ':' || source_id IN ({USED}) OR track_id IN ({USED})"),
+                _ => "WHERE account_id=?1".to_string(),
+            };
+            let mut stmt = c.prepare(&format!("SELECT * FROM {t} {filter}"))?;
+            let names: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
+            let rows = stmt.query_map([account], |r| {
+                let mut obj = Map::new();
+                for (i, name) in names.iter().enumerate() {
+                    obj.insert(name.clone(), to_json(r.get_ref(i)?));
+                }
+                Ok(Value::Object(obj))
+            })?;
+            tables.insert(t.to_string(), Value::Array(rows.collect::<rusqlite::Result<_>>()?));
+        }
+        Ok(json!({ "app": APP, "format": FORMAT, "createdAt": now_secs(), "tables": tables, "preferences": [] }))
+    })
+}
+
 fn columns(c: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
     let mut stmt = c.prepare(&format!("PRAGMA table_info({table})"))?;
     let cols = stmt.query_map([], |r| r.get::<_, String>(1))?.collect();
@@ -281,6 +312,9 @@ pub fn watch(state: &Arc<AppState>) {
     tauri::async_runtime::spawn(async move {
         loop {
             CHANGED.notified().await;
+            if let Ok(account) = crate::commands::current(&state) {
+                crate::online::sync_soon(&state, &account.id);
+            }
             tokio::time::sleep(SETTLE).await;
             if let Some(folder) = auto_folder(&state) {
                 if let Err(e) = write_current(&state, &folder).await {

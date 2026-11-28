@@ -28,6 +28,8 @@ password-hash = { version = "0.5", features = ["getrandom"] }
 # userdata: the signed-in YouTube Music library ("Sync library").
 rustypipe = { version = "0.11", default-features = false, features = ["rustls-tls-webpki-roots", "userdata"] }
 sha2 = "0.10"
+# Encrypts the library before Relay Online sync uploads it, so the server can't read it.
+chacha20poly1305 = "0.10"
 # Packs shared playlist links small; already compiled as part of the build (image decoding).
 miniz_oxide = "0.8"
 tauri-plugin-single-instance = "2"

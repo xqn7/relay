@@ -20,6 +20,7 @@
     showAlbum = false,
     hidden = false,
     onactivate,
+    onplay,
     onselect,
     onmenu,
     onpress,
@@ -33,6 +34,8 @@
     /** Marked as "Don't play": shown dimmed. */
     hidden?: boolean;
     onactivate: () => void;
+    /** The play button: always plays, whatever double-click is set to do. */
+    onplay?: () => void;
     onselect?: (e: MouseEvent) => void;
     onmenu: (e: MouseEvent) => void;
     onpress?: (e: PointerEvent) => void;
@@ -91,6 +94,14 @@
     </div>
   </div>
   {#if showAlbum}<span class="album truncate">{track.album?.name ?? ""}</span>{/if}
+  <!-- Plays this song right away; on the song that's playing it pauses and resumes instead. -->
+  <button
+    class="play"
+    aria-label={isCurrent && player.playing ? t("player.pause") : t("player.play")}
+    title={isCurrent && player.playing ? t("player.pause") : t("player.play")}
+    onclick={(e) => (e.stopPropagation(), isCurrent ? player.toggle() : (onplay ?? onactivate)())}>
+    <Icon name={isCurrent && player.playing ? "pause" : "play"} size={15} />
+  </button>
   <LikeButton {track} quiet />
   <span class="plays" title={listens ? t("listens.count", { n: listens, count: listens.toLocaleString(i18n.lang) }) : undefined}>{listens ? compactCount(listens, i18n.lang) : ""}</span>
   <span class="time">{track.durationMs ? formatTime(track.durationMs) : ""}</span>
@@ -102,7 +113,7 @@
 <style>
   .row {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto;
     align-items: center;
     gap: var(--s3);
     height: 58px;
@@ -115,7 +126,7 @@
     contain-intrinsic-size: auto 58px;
   }
   .row.with-album {
-    grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) auto auto auto auto auto;
   }
   .row:hover,
   .row:focus-visible {
@@ -201,6 +212,24 @@
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
+  .play {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-3);
+    transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+  }
+  .row:hover .play,
+  .row.current .play {
+    color: var(--text);
+  }
+  .play:hover {
+    background: var(--hover);
+  }
   .more {
     display: grid;
     place-items: center;
@@ -224,7 +253,7 @@
   }
   @media (max-width: 1100px) {
     .row.with-album {
-      grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+      grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto;
     }
     .album {
       display: none;

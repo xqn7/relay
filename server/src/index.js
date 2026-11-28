@@ -1,0 +1,504 @@
+// Relay Online. Relay talks to this from its backend (never from the page, except a room's
+// WebSocket, which uses a short-lived ticket instead of the account's token).
+//
+// Passwords never arrive here: Relay derives a key from the password with Argon2 on the
+// user's PC and sends that; the server keeps only its SHA-256. Synced libraries are
+// encrypted on the PC with a second key from the same password, so they can't be read here.
+
+import { Room } from "./room.js";
+import { sharePage, adminPage } from "./pages.js";
+
+export { Room };
+
+const USERNAME = /^[a-z0-9][a-z0-9_.]{2,19}$/;
+const SESSION_IDLE_MS = 180 * 24 * 3600 * 1000;
+const LOCK_AFTER = 8;
+const LOCK_MS = 10 * 60 * 1000;
+const MAX_SYNC_BYTES = 10 * 1024 * 1024;
+const MAX_LINK_BYTES = 64 * 1024;
+const TICKET_MS = 60 * 1000;
+/** A song counts as "listening now" until it would have ended, plus this. */
+const NOW_GRACE_MS = 60 * 1000;
+/** A short link is good for a month. */
+const LINK_LIFE_MS = 30 * 24 * 3600 * 1000;
+/** Open endpoints: how often one address may use them. */
+const LIMIT_LINKS = { count: 30, windowMs: 3600 * 1000 };
+const LIMIT_PING = { count: 4, windowMs: 24 * 3600 * 1000 };
+const LIMIT_AVAILABLE = { count: 60, windowMs: 60 * 1000 };
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await route(request, env);
+    } catch (e) {
+      if (e instanceof Answer) return e.response;
+      console.error(e);
+      return json({ error: "internal" }, 500);
+    }
+  },
+};
+
+class Answer extends Error {
+  constructor(response) {
+    super("answer");
+    this.response = response;
+  }
+}
+const fail = (code, status = 400) => {
+  throw new Answer(json({ error: code }, status));
+};
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
+}
+
+async function body(request) {
+  try {
+    return await request.json();
+  } catch {
+    fail("bad_request");
+  }
+}
+
+const text = (v, max) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : null);
+
+async function sha256(s) {
+  const bytes = typeof s === "string" ? new TextEncoder().encode(s) : s;
+  return hex(await crypto.subtle.digest("SHA-256", bytes));
+}
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * Keeps one key (an address or an install id) inside a limit: how often it may use an open
+ * endpoint. The row is reset when its window is over, so the table stays small.
+ */
+async function rateLimited(env, key, limit) {
+  const now = Date.now();
+  const row = await env.DB.prepare("SELECT hits, reset_at FROM rate_limits WHERE key=?").bind(key).first();
+  if (!row || row.reset_at <= now) {
+    await env.DB.prepare(
+      "INSERT INTO rate_limits(key,hits,reset_at) VALUES(?1,1,?2) ON CONFLICT(key) DO UPDATE SET hits=1, reset_at=excluded.reset_at",
+    )
+      .bind(key, now + limit.windowMs)
+      .run();
+    return false;
+  }
+  if (row.hits >= limit.count) return true;
+  await env.DB.prepare("UPDATE rate_limits SET hits=hits+1 WHERE key=?").bind(key).run();
+  return false;
+}
+
+/** The address the request came from, for the rate limits. */
+function addressOf(request) {
+  return request.headers.get("cf-connecting-ip") || "unknown";
+}
+
+function randomId(len, alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789") {
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  return [...bytes].map((b) => alphabet[b % alphabet.length]).join("");
+}
+
+function base64url(bytes) {
+  let s = "";
+  for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+  return btoa(s).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+// ---- routing --------------------------------------------------------------------------------
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const m = request.method;
+
+  if (m === "GET" && path === "/") return json({ name: "Relay Online", ok: true });
+  if (m === "GET" && path.startsWith("/p/")) return sharePage(env, path.slice(3));
+  if (m === "GET" && path === "/admin") return adminPage();
+  if (m === "GET" && path === "/admin/stats") return adminStats(request, env);
+
+  if (m === "POST" && path === "/v1/ping") return ping(request, env);
+  if (m === "GET" && path === "/v1/account/available") return available(request, env, url);
+  if (m === "POST" && path === "/v1/account/register") return register(request, env);
+  if (m === "POST" && path === "/v1/account/login") return login(request, env);
+  if (m === "POST" && path === "/v1/links") return createLink(request, env);
+  if (m === "GET" && path.startsWith("/v1/links/")) return readLink(env, path.slice(10));
+  if (m === "GET" && /^\/v1\/rooms\/[A-Z0-9]{6}\/ws$/.test(path)) return joinRoom(request, env, path.split("/")[3], url.searchParams.get("ticket"));
+
+  // Everything below needs a signed-in account.
+  const user = await signedIn(request, env);
+  if (m === "POST" && path === "/v1/account/logout") return logout(request, env);
+  if (m === "POST" && path === "/v1/account/password") return changePassword(request, env, user);
+  if (m === "DELETE" && path === "/v1/account") return deleteAccount(env, user);
+  if (m === "GET" && path === "/v1/account") return json({ username: user.display, activityOn: !!user.activity_on });
+  if (m === "PUT" && path === "/v1/account/settings") return settings(request, env, user);
+  if (m === "GET" && path === "/v1/friends") return friends(env, user);
+  if (m === "POST" && path === "/v1/friends/request") return requestFriend(request, env, user);
+  if (m === "POST" && path === "/v1/friends/accept") return acceptFriend(request, env, user);
+  if (m === "POST" && path === "/v1/friends/remove") return removeFriend(request, env, user);
+  if (m === "PUT" && path === "/v1/activity") return putActivity(request, env, user);
+  if (m === "DELETE" && path === "/v1/activity") return clearActivity(env, user);
+  if (m === "PUT" && path === "/v1/sync") return putSync(request, env, user);
+  if (m === "GET" && path === "/v1/sync") return getSync(env, user);
+  if (m === "POST" && path === "/v1/rooms") return createRoom(env, user);
+  if (m === "POST" && /^\/v1\/rooms\/[A-Z0-9]{6}\/ticket$/.test(path)) return roomTicket(env, user, path.split("/")[3]);
+  return json({ error: "not_found" }, 404);
+}
+
+// ---- accounts -------------------------------------------------------------------------------
+
+function cleanUsername(raw) {
+  const display = text(raw, 20);
+  const username = display?.toLowerCase();
+  return username && USERNAME.test(username) ? { username, display } : null;
+}
+
+/** The key Relay derived from the password: 64 hex characters. */
+const authKey = (v) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : null);
+
+async function available(request, env, url) {
+  const name = cleanUsername(url.searchParams.get("u"));
+  if (!name) return json({ available: false, reason: "invalid" });
+  // Open to anyone, so it may not be used to look up names one after another.
+  if (await rateLimited(env, `available:${addressOf(request)}`, LIMIT_AVAILABLE)) fail("too_many", 429);
+  const taken = await env.DB.prepare("SELECT 1 FROM users WHERE username=?").bind(name.username).first();
+  return json({ available: !taken });
+}
+
+async function newSession(env, userId) {
+  const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const now = Date.now();
+  await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,created_at,last_seen) VALUES(?,?,?,?)").bind(await sha256(token), userId, now, now).run();
+  return token;
+}
+
+async function register(request, env) {
+  const b = await body(request);
+  const name = cleanUsername(b.username);
+  const key = authKey(b.authKey);
+  if (!name) fail("bad_username");
+  if (!key) fail("bad_request");
+  const id = crypto.randomUUID();
+  try {
+    await env.DB.prepare("INSERT INTO users(id,username,display,auth_hash,created_at) VALUES(?,?,?,?,?)")
+      .bind(id, name.username, name.display, await sha256(key), Date.now())
+      .run();
+  } catch (e) {
+    if (String(e).includes("UNIQUE")) fail("username_taken", 409);
+    throw e;
+  }
+  return json({ token: await newSession(env, id), username: name.display });
+}
+
+async function login(request, env) {
+  const b = await body(request);
+  const name = cleanUsername(b.username);
+  const key = authKey(b.authKey);
+  if (!name || !key) fail("wrong_login", 401);
+  const user = await env.DB.prepare("SELECT * FROM users WHERE username=?").bind(name.username).first();
+  if (!user) fail("wrong_login", 401);
+  const now = Date.now();
+  if (user.locked_until > now) fail("too_many_tries", 429);
+  if ((await sha256(key)) !== user.auth_hash) {
+    const failed = user.failed_logins + 1;
+    const locked = failed >= LOCK_AFTER ? now + LOCK_MS : 0;
+    await env.DB.prepare("UPDATE users SET failed_logins=?, locked_until=? WHERE id=?").bind(locked ? 0 : failed, locked, user.id).run();
+    fail("wrong_login", 401);
+  }
+  await env.DB.prepare("UPDATE users SET failed_logins=0 WHERE id=?").bind(user.id).run();
+  return json({ token: await newSession(env, user.id), username: user.display });
+}
+
+async function signedIn(request, env) {
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!token || token.length > 100) fail("signed_out", 401);
+  const hash = await sha256(token);
+  const row = await env.DB.prepare("SELECT u.*, s.last_seen AS seen FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
+  const now = Date.now();
+  if (!row || now - row.seen > SESSION_IDLE_MS) fail("signed_out", 401);
+  // Written at most hourly, so reads stay cheap.
+  if (now - row.seen > 3600 * 1000) await env.DB.prepare("UPDATE sessions SET last_seen=? WHERE token_hash=?").bind(now, hash).run();
+  row.tokenHash = hash;
+  return row;
+}
+
+async function logout(request, env) {
+  const auth = request.headers.get("authorization") || "";
+  await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(auth.slice(7))).run();
+  return json({ ok: true });
+}
+
+/** A new password: the old key proves it's the owner; every other session signs out. */
+async function changePassword(request, env, user) {
+  const b = await body(request);
+  const oldKey = authKey(b.oldAuthKey);
+  const newKey = authKey(b.newAuthKey);
+  if (!oldKey || !newKey) fail("bad_request");
+  if ((await sha256(oldKey)) !== user.auth_hash) fail("wrong_login", 401);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET auth_hash=? WHERE id=?").bind(await sha256(newKey), user.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND token_hash<>?").bind(user.id, user.tokenHash),
+  ]);
+  return json({ ok: true });
+}
+
+async function deleteAccount(env, user) {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM friends WHERE a=? OR b=?").bind(user.id, user.id),
+    env.DB.prepare("DELETE FROM activity WHERE user_id=?").bind(user.id),
+    env.DB.prepare("DELETE FROM rooms WHERE host_id=?").bind(user.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id),
+    env.DB.prepare("DELETE FROM users WHERE id=?").bind(user.id),
+  ]);
+  await env.SYNC.delete(`sync:${user.id}`);
+  return json({ ok: true });
+}
+
+async function settings(request, env, user) {
+  const b = await body(request);
+  if (typeof b.activityOn === "boolean") {
+    await env.DB.prepare("UPDATE users SET activity_on=? WHERE id=?").bind(b.activityOn ? 1 : 0, user.id).run();
+    if (!b.activityOn) await env.DB.prepare("DELETE FROM activity WHERE user_id=?").bind(user.id).run();
+  }
+  return json({ ok: true });
+}
+
+// ---- friends --------------------------------------------------------------------------------
+
+const pair = (x, y) => (x < y ? [x, y] : [y, x]);
+
+async function userByName(env, raw) {
+  const name = cleanUsername(raw);
+  if (!name) fail("no_user", 404);
+  const u = await env.DB.prepare("SELECT id, display FROM users WHERE username=?").bind(name.username).first();
+  if (!u) fail("no_user", 404);
+  return u;
+}
+
+async function friends(env, user) {
+  const rows = await env.DB.prepare(
+    `SELECT f.accepted, f.requested_by, u.id, u.display, u.activity_on,
+            a.title, a.artist, a.cover, a.link, a.playing, a.started_at, a.duration_ms, a.room, a.updated_at,
+            a.source, a.source_id
+     FROM friends f JOIN users u ON u.id = CASE WHEN f.a=?1 THEN f.b ELSE f.a END
+     LEFT JOIN activity a ON a.user_id=u.id
+     WHERE f.a=?1 OR f.b=?1`,
+  )
+    .bind(user.id)
+    .all();
+  const now = Date.now();
+  const out = { friends: [], incoming: [], outgoing: [] };
+  for (const r of rows.results) {
+    if (!r.accepted) {
+      (r.requested_by === user.id ? out.outgoing : out.incoming).push(r.display);
+      continue;
+    }
+    const activity =
+      r.activity_on && r.title
+        ? {
+            title: r.title,
+            artist: r.artist,
+            cover: r.cover,
+            link: r.link,
+            now: !!r.playing && now < r.started_at + r.duration_ms + NOW_GRACE_MS,
+            updatedAt: r.updated_at,
+            room: r.room,
+            source: r.source,
+            sourceId: r.source_id,
+          }
+        : null;
+    out.friends.push({ username: r.display, activity });
+  }
+  return json(out);
+}
+
+async function requestFriend(request, env, user) {
+  const other = await userByName(env, (await body(request)).username);
+  if (other.id === user.id) fail("self");
+  const [a, b] = pair(user.id, other.id);
+  const existing = await env.DB.prepare("SELECT accepted, requested_by FROM friends WHERE a=? AND b=?").bind(a, b).first();
+  if (existing) {
+    // They had already asked: asking back means yes.
+    if (!existing.accepted && existing.requested_by !== user.id) await env.DB.prepare("UPDATE friends SET accepted=1 WHERE a=? AND b=?").bind(a, b).run();
+    return json({ ok: true, accepted: !!existing.accepted || existing.requested_by !== user.id });
+  }
+  await env.DB.prepare("INSERT INTO friends(a,b,accepted,requested_by,created_at) VALUES(?,?,0,?,?)").bind(a, b, user.id, Date.now()).run();
+  return json({ ok: true, accepted: false });
+}
+
+async function acceptFriend(request, env, user) {
+  const other = await userByName(env, (await body(request)).username);
+  const [a, b] = pair(user.id, other.id);
+  const r = await env.DB.prepare("UPDATE friends SET accepted=1 WHERE a=? AND b=? AND requested_by<>?").bind(a, b, user.id).run();
+  if (!r.meta.changes) fail("no_request", 404);
+  return json({ ok: true });
+}
+
+/** Unfriend, decline or take back a request. */
+async function removeFriend(request, env, user) {
+  const other = await userByName(env, (await body(request)).username);
+  const [a, b] = pair(user.id, other.id);
+  await env.DB.prepare("DELETE FROM friends WHERE a=? AND b=?").bind(a, b).run();
+  return json({ ok: true });
+}
+
+// ---- activity -------------------------------------------------------------------------------
+
+async function putActivity(request, env, user) {
+  if (!user.activity_on) return json({ ok: true, hidden: true });
+  const b = await body(request);
+  const title = text(b.title, 300);
+  if (!title) fail("bad_request");
+  const link = typeof b.link === "string" && /^https:\/\/[^\s]{1,500}$/.test(b.link) ? b.link : null;
+  const cover = typeof b.cover === "string" && /^https:\/\/[^\s]{1,800}$/.test(b.cover) ? b.cover : null;
+  const room = typeof b.room === "string" && /^[A-Z0-9]{6}$/.test(b.room) ? b.room : null;
+  // The song's service and id, so a friend can play the same song in Relay.
+  const source = typeof b.source === "string" && /^[a-z]{2,12}$/.test(b.source) ? b.source : null;
+  const sourceId = typeof b.sourceId === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(b.sourceId) ? b.sourceId : null;
+  const started = Number.isFinite(b.startedAt) ? Math.floor(b.startedAt) : Date.now();
+  const duration = Number.isFinite(b.durationMs) ? Math.max(0, Math.min(Math.floor(b.durationMs), 24 * 3600 * 1000)) : 0;
+  await env.DB.prepare(
+    `INSERT INTO activity(user_id,title,artist,cover,link,playing,started_at,duration_ms,room,updated_at,source,source_id)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(user_id) DO UPDATE SET title=excluded.title, artist=excluded.artist, cover=excluded.cover, link=excluded.link,
+       playing=excluded.playing, started_at=excluded.started_at, duration_ms=excluded.duration_ms, room=excluded.room,
+       updated_at=excluded.updated_at, source=excluded.source, source_id=excluded.source_id`,
+  )
+    .bind(user.id, title, text(b.artist, 300) ?? "", cover, link, b.playing ? 1 : 0, started, duration, room, Date.now(), source, sourceId)
+    .run();
+  return json({ ok: true });
+}
+
+async function clearActivity(env, user) {
+  await env.DB.prepare("DELETE FROM activity WHERE user_id=?").bind(user.id).run();
+  return json({ ok: true });
+}
+
+// ---- sync (encrypted on the PC; opaque here) -------------------------------------------------
+
+async function putSync(request, env, user) {
+  const bytes = await request.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > MAX_SYNC_BYTES) fail("too_large", 413);
+  const updated = Date.now();
+  await env.SYNC.put(`sync:${user.id}`, bytes, { metadata: { updated } });
+  return json({ ok: true, updated });
+}
+
+async function getSync(env, user) {
+  const { value, metadata } = await env.SYNC.getWithMetadata(`sync:${user.id}`, { type: "arrayBuffer" });
+  if (!value) return json({ error: "no_sync" }, 404);
+  return new Response(value, { headers: { "content-type": "application/octet-stream", "x-updated": String(metadata?.updated ?? 0) } });
+}
+
+// ---- short share links -------------------------------------------------------------------------
+
+async function createLink(request, env) {
+  // Open to anyone, so one address may not fill the table with links.
+  if (await rateLimited(env, `links:${addressOf(request)}`, LIMIT_LINKS)) fail("too_many", 429);
+  const b = await body(request);
+  const data = typeof b.data === "string" && b.data.length <= MAX_LINK_BYTES && /^[A-Za-z0-9_-]+$/.test(b.data) ? b.data : null;
+  if (!data) fail("bad_request");
+  // The same playlist gets the same link back instead of a new row each time.
+  const existing = await env.DB.prepare("SELECT id FROM links WHERE data=? AND (expires_at=0 OR expires_at>?)").bind(data, Date.now()).first();
+  if (existing) return json({ id: existing.id });
+  // Links that are older than their month are cleaned away here.
+  await env.DB.prepare("DELETE FROM links WHERE expires_at>0 AND expires_at<=?").bind(Date.now()).run();
+  for (let i = 0; i < 4; i++) {
+    const id = randomId(7);
+    try {
+      await env.DB.prepare("INSERT INTO links(id,data,created_at,expires_at) VALUES(?,?,?,?)").bind(id, data, Date.now(), Date.now() + LINK_LIFE_MS).run();
+      return json({ id });
+    } catch (e) {
+      if (!String(e).includes("UNIQUE")) throw e;
+    }
+  }
+  fail("internal", 500);
+}
+
+async function readLink(env, id) {
+  if (!/^[A-Za-z0-9]{7}$/.test(id)) fail("not_found", 404);
+  const row = await env.DB.prepare("SELECT data FROM links WHERE id=? AND (expires_at=0 OR expires_at>?)").bind(id, Date.now()).first();
+  if (!row) fail("not_found", 404);
+  return json({ data: row.data });
+}
+
+// ---- install counts ---------------------------------------------------------------------------
+
+async function ping(request, env) {
+  const b = await body(request);
+  const id = typeof b.install === "string" && /^[0-9a-f-]{36}$/.test(b.install) ? b.install : null;
+  const version = typeof b.version === "string" && /^\d+\.\d+\.\d+(-dev)?$/.test(b.version) ? b.version : null;
+  if (!id || !version) fail("bad_request");
+  // Open to anyone, so one install may only report a few times a day.
+  if (await rateLimited(env, `ping:${id}`, LIMIT_PING)) fail("too_many", 429);
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO installs(id,version,first_seen,last_seen) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version, last_seen=excluded.last_seen",
+  )
+    .bind(id, version, now, now)
+    .run();
+  return json({ ok: true });
+}
+
+async function adminStats(request, env) {
+  const key = request.headers.get("x-admin-key") || "";
+  if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) fail("forbidden", 403);
+  const now = Date.now();
+  const day = 24 * 3600 * 1000;
+  const one = (sql, ...args) => env.DB.prepare(sql).bind(...args).first();
+  const [total, d1, d7, d30, users, links, versions] = await Promise.all([
+    one("SELECT COUNT(*) AS n FROM installs"),
+    one("SELECT COUNT(*) AS n FROM installs WHERE last_seen>?", now - day),
+    one("SELECT COUNT(*) AS n FROM installs WHERE last_seen>?", now - 7 * day),
+    one("SELECT COUNT(*) AS n FROM installs WHERE last_seen>?", now - 30 * day),
+    one("SELECT COUNT(*) AS n FROM users"),
+    one("SELECT COUNT(*) AS n FROM links"),
+    env.DB.prepare("SELECT version, COUNT(*) AS n FROM installs WHERE last_seen>? GROUP BY version ORDER BY n DESC").bind(now - 30 * day).all(),
+  ]);
+  return json({ installs: total.n, activeDay: d1.n, activeWeek: d7.n, activeMonth: d30.n, accounts: users.n, links: links.n, versions: versions.results });
+}
+
+// ---- listen together ----------------------------------------------------------------------------
+
+async function createRoom(env, user) {
+  for (let i = 0; i < 4; i++) {
+    const code = randomId(6, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
+    try {
+      await env.DB.prepare("INSERT INTO rooms(code,host_id,created_at) VALUES(?,?,?)").bind(code, user.id, Date.now()).run();
+      return json({ code });
+    } catch (e) {
+      if (!String(e).includes("UNIQUE")) throw e;
+    }
+  }
+  fail("internal", 500);
+}
+
+async function hmac(env, message) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.TICKET_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return base64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message)));
+}
+
+/** A one-minute ticket to open the room's connection from the page without the account token. */
+async function roomTicket(env, user, code) {
+  const room = await env.DB.prepare("SELECT 1 FROM rooms WHERE code=?").bind(code).first();
+  if (!room) fail("no_room", 404);
+  const claim = base64url(new TextEncoder().encode(JSON.stringify({ c: code, u: user.display, e: Date.now() + TICKET_MS })));
+  return json({ ticket: `${claim}.${await hmac(env, claim)}` });
+}
+
+async function joinRoom(request, env, code, ticket) {
+  if (request.headers.get("upgrade") !== "websocket") fail("bad_request", 426);
+  const [claim, sig] = (ticket || "").split(".");
+  if (!claim || !sig || sig !== (await hmac(env, claim))) fail("forbidden", 403);
+  let data;
+  try {
+    data = JSON.parse(atob(claim.replaceAll("-", "+").replaceAll("_", "/")));
+  } catch {
+    fail("forbidden", 403);
+  }
+  if (data.c !== code || data.e < Date.now()) fail("forbidden", 403);
+  const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+  const forward = new Request(request.url, request);
+  forward.headers.set("x-user", data.u);
+  return stub.fetch(forward);
+}

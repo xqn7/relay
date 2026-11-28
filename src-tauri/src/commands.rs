@@ -1,6 +1,6 @@
 //! The only entry points the webview can call. Every input is validated here.
 
-use crate::accounts::{self, Account, Created};
+use crate::accounts::{self, Account};
 use crate::error::{AppError, AppResult};
 use crate::media::NowPlaying;
 use crate::sources::{Quality, SearchKind, SearchResults, Source, Track, SOUNDCLOUD, YOUTUBE};
@@ -31,6 +31,12 @@ fn signed_in(state: &AppState) -> AppResult<Account> {
     state.account.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or_else(|| AppError::new("signed_out", ""))
 }
 
+/// Signs in to an account restored from Relay Online.
+pub fn set_signed_in(state: &AppState, account: Account) {
+    state.lock.set_locked(false);
+    set_current(state, Some(account));
+}
+
 fn set_current(state: &AppState, account: Option<Account>) {
     *state.account.lock().unwrap_or_else(|p| p.into_inner()) = account;
 }
@@ -53,14 +59,46 @@ pub fn auth_state(state: St) -> AppResult<Option<Account>> {
     Ok(account)
 }
 
+/// What the sign-up form gets back: the local account, its recovery key, and what went wrong
+/// with the online account (the local one is fine either way).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignUp {
+    account: Account,
+    recovery_key: String,
+    /// The error code of the online account, when only that part failed.
+    online_error: Option<String>,
+}
+
 #[tauri::command]
-pub async fn sign_up(state: St<'_>, email: String, password: String, keep: bool) -> AppResult<Created> {
+pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, password: String, keep: bool) -> AppResult<SignUp> {
     let online = crate::network::ensure_online(state.inner()).await;
     crate::email_check::check(&accounts::normalize_email(&email), online).await?;
+    // The username is what friends add; it has to be free before anything is created.
+    let online_ready = crate::online::available(&state.db);
+    let username = username.unwrap_or_default();
+    if online_ready {
+        if !crate::online::valid_username(&username) {
+            return Err(AppError::new("bad_username", ""));
+        }
+        if !crate::online::username_free(&state, &username).await? {
+            return Err(AppError::new("username_taken", ""));
+        }
+    }
     let db = state.db.clone();
-    let created = blocking(move || accounts::create(&db, &email, &password, keep)).await?;
+    let pw = password.clone();
+    let created = blocking(move || accounts::create(&db, &email, &pw, keep)).await?;
+    // The online account is a bonus: when the server doesn't answer, the local account stays
+    // and the username can be made later in Settings → Online.
+    let mut online_error = None;
+    if online_ready {
+        if let Err(e) = crate::online::register(&state, &created.account.id, &username, &password).await {
+            crate::online::forget(&state, &created.account.id);
+            online_error = Some(e.code.to_string());
+        }
+    }
     set_current(&state, Some(created.account.clone()));
-    Ok(created)
+    Ok(SignUp { account: created.account, recovery_key: created.recovery_key, online_error })
 }
 
 #[tauri::command]
@@ -321,6 +359,11 @@ static WARMING: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> = std::sync::La
 #[tauri::command]
 pub async fn account_change_password(state: St<'_>, current_password: String, new_password: String) -> AppResult<()> {
     let id = current(&state)?.id;
+    if crate::online::username(&state, &id).is_some() {
+        let check = (state.db.clone(), id.clone(), current_password.clone());
+        blocking(move || accounts::check_password(&check.0, &check.1, &check.2)).await?;
+        crate::online::change_password(state.inner(), &id, &current_password, &new_password).await?;
+    }
     let db = state.db.clone();
     blocking(move || accounts::change_password(&db, &id, &current_password, &new_password)).await
 }
