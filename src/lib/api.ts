@@ -391,6 +391,9 @@ export interface OnlineActivity {
   updatedAt: number;
   /** The room the friend is in, when there is one. */
   room: string | null;
+  /** The service the song plays from and its id there (so Relay can play the same song). */
+  source: string | null;
+  sourceId: string | null;
 }
 
 export interface OnlineFriend {
@@ -643,7 +646,7 @@ export const api = {
   onlineServer: () => invoke<OnlineServer>("online_server"),
   onlineServerSet: (url: string | null) => invoke<void>("online_server_set", { url }),
   onlineStatus: () => invoke<OnlineStatus>("online_status"),
-  onlineUsernameFree: (username: string) => invoke<boolean>("online_username_free"),
+  onlineUsernameFree: (username: string) => invoke<boolean>("online_username_free", { username }),
   onlineRegister: (username: string, password: string) => invoke<string>("online_register", { username, password }),
   onlineSignIn: (username: string, password: string) => invoke<string>("online_sign_in", { username, password }),
   onlineSignOut: () => invoke<void>("online_sign_out"),
