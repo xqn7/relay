@@ -146,11 +146,31 @@ pub fn parse_audio_codec(ffmpeg_info: &str) -> Option<String> {
     })
 }
 
+/// How deep the search inside an unpacked archive goes. A folder that points at one of its
+/// own parents would otherwise send the search in circles until the stack runs out.
+const MAX_FIND_DEPTH: usize = 8;
+
 fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    find_file_at(dir, name, 0)
+}
+
+fn find_file_at(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+    if depth > MAX_FIND_DEPTH {
+        return None;
+    }
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            if let Some(found) = find_file(&path, name) {
+        // The entry's own type, links not followed: a folder that points at one of its own
+        // parents can't send the search in circles.
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_symlink() {
+            if path.file_name().is_some_and(|n| n == name) {
+                return Some(path);
+            }
+            continue;
+        }
+        if kind.is_dir() {
+            if let Some(found) = find_file_at(&path, name, depth + 1) {
                 return Some(found);
             }
         } else if path.file_name().is_some_and(|n| n == name) {
