@@ -32,12 +32,20 @@ if (-not $env:CLOUDFLARE_API_TOKEN) {
 }
 
 Set-Location $server
+# wrangler writes warnings to the error stream; they aren't failures, so the calls below look
+# at the exit code instead of at the error stream.
+$ErrorActionPreference = "Continue"
+
 Write-Host "`n== Database" -ForegroundColor Cyan
 npx.cmd wrangler d1 migrations apply relay --remote
 if ($LASTEXITCODE -ne 0) { Fail "The migrations failed." }
 
+$secretFiles = @{
+  TICKET_SECRET = "online-ticket-secret.txt"
+  ADMIN_KEY    = "online-admin-key.txt"
+}
 foreach ($name in @("TICKET_SECRET", "ADMIN_KEY")) {
-  $file = Join-Path $keys "online-$($name.ToLower()).txt"
+  $file = Join-Path $keys $secretFiles[$name]
   if (-not (Test-Path $file)) { Fail "Missing $file" }
   Write-Host "`n== Secret $name" -ForegroundColor Cyan
   (Get-Content $file -Raw).Trim() | npx.cmd wrangler secret put $name
