@@ -117,6 +117,11 @@ npx wrangler dev --port 8787 --ip 127.0.0.1   # in one window
 npm test                                       # in another
 ```
 
+`scripts/publish-online.ps1` does the whole thing in one go (migrations, secrets, publish, the
+address in `server/url.txt` and, with `-Build`, the app with the new address). The first publish
+needs a workers.dev subdomain: Cloudflare creates that the first time the Workers & Pages page
+is opened in the dashboard, not through the API.
+
 ## When something stops working
 
 Settings → Cache & Storage → **Check connection** tests your internet and each service. Most
