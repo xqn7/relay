@@ -146,6 +146,17 @@ speaks to the app through the paths in `server/src/index.js`.
 - **Online/offline detection**: `network.rs` (Windows network events plus a probe of
   msftconnecttest.com / google.com/generate_204).
 
+## When Relay ends badly
+
+- The log lives next to the app's data (`%LOCALAPPDATA%\app.relay.player[.dev]\relay.log`).
+  Every start keeps the previous run's own lines at the top of the new log, so what a crash
+  left behind is still readable after a restart.
+- A run that didn't shut down cleanly (a crash, or the app closed the hard way) says so in
+  the next run's log: `the previous run did not shut down cleanly`. A clean quit removes the
+  mark, so the line only appears after a real problem.
+- The copy of the log that goes out with a problem report carries the same lines, so the
+  report says what happened before the crash.
+
 ## After a fix
 
 ```
