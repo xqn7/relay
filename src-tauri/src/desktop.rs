@@ -213,5 +213,7 @@ pub fn mini_shortcut(state: &AppState) -> Option<crate::os_events::Shortcut> {
 
 /// Last things before the process ends: the Windows media overlay lets go of the song.
 pub fn before_exit(state: &AppState) {
+    // The run ends as it should, so the next start has nothing to report.
+    let _ = state.db.device_delete(crate::STARTED_KEY);
     state.media.clear();
 }
