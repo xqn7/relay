@@ -27,7 +27,7 @@ pub fn online_server(state: St) -> Server {
 /// Points Relay at a server of the user's own (or back to the one this build knows).
 #[tauri::command]
 pub fn online_server_set(state: St, url: Option<String>) -> AppResult<()> {
-    online::set_address(&state.db, url.as_deref())
+    online::set_address(&state, url.as_deref())
 }
 
 #[tauri::command]
@@ -111,7 +111,7 @@ pub async fn online_friend(state: St<'_>, action: String, username: String) -> A
 #[tauri::command]
 pub async fn online_set_sync(state: St<'_>, on: bool) -> AppResult<()> {
     let id = current(&state)?.id;
-    online::set_sync(&state, &id, on)?;
+    online::set_sync(&state.db, &id, on)?;
     if on {
         online::sync_soon(state.inner(), &id);
     }

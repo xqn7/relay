@@ -685,6 +685,9 @@ export interface NowPlayingInfo {
   durationMs: number;
   artistId: string | null;
   links: { youtube: string | null; soundcloud: string | null; spotify: string | null };
+  /** The service the song plays from and its id there (so a friend can play the same song). */
+  source?: string | null;
+  sourceId?: string | null;
 }
 
 export interface DesktopInfo {

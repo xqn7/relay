@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
-    "check": "node --check src/index.js && node --check src/room.js && node --check src/pages.js"
+    "check": "node --check src/index.js && node --check src/room.js && node --check src/pages.js && node --check test/protocol.mjs",
+    "test": "node test/protocol.mjs"
   },
   "devDependencies": {
-    "wrangler": "4.159.0"
+    "wrangler": "4.159.0",
+    "ws": "^8.23.1"
   }
 }

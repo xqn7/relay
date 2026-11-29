@@ -48,12 +48,18 @@
 
   /** Checks the username as it's typed, but not on every key: the server is asked later. */
   let nameTimer = 0;
+  const validName = (name: string) => /^[a-z0-9][a-z0-9_.]{2,19}$/.test(name);
   function checkName() {
     clearTimeout(nameTimer);
     const name = username.trim();
     if (!name) {
       nameState = "";
       nameError = "";
+      return;
+    }
+    if (!validName(name)) {
+      nameState = "invalid";
+      nameError = t("online.usernameInvalid");
       return;
     }
     nameState = "checking";
@@ -63,6 +69,7 @@
         nameState = free ? "free" : "taken";
         nameError = free ? "" : t("online.usernameTaken");
       } catch {
+        // The server can't be reached: the name is checked again when it's used.
         nameState = "";
         nameError = "";
       }
@@ -91,6 +98,11 @@
     else if (code === "wrong_password" || code === "password_too_short") errors = { password: text };
     else if (code === "bad_username" || code === "username_taken")
       errors = { username: code === "bad_username" ? t("online.usernameInvalid") : t("online.usernameTaken") };
+    // The online account has its own words for what went wrong.
+    else if (["offline", "network", "timeout", "service_error"].includes(code)) errors = { form: t("online.serverUnreachable") };
+    else if (code === "wrong_login") errors = { form: t("online.wrongLogin") };
+    else if (code === "too_many_tries") errors = { form: t("online.tooManyTries") };
+    else if (code === "no_user") errors = { form: t("online.noUser") };
     else errors = { form: text };
   }
 
@@ -109,7 +121,7 @@
     if (mode === "reset" && !recoveryInput.trim()) next.recovery = t("error.wrong_recovery_key");
     // With a server, the account wants a username friends can add.
     if (mode === "create" && onlineReady) {
-      if (!username.trim()) next.username = t("online.usernameInvalid");
+      if (!username.trim() || nameState === "invalid") next.username = t("online.usernameInvalid");
       else if (nameState === "taken") next.username = t("online.usernameTaken");
     }
     errors = next;
@@ -363,7 +375,7 @@
             </div>
           {/if}
         {/if}
-        <p class="note">{t("auth.localNote")}</p>
+        <p class="note">{onlineReady ? t("auth.onlineNote") : t("auth.localNote")}</p>
       {/if}
     </section>
   </div>
