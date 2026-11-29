@@ -74,6 +74,49 @@ a couple of minutes after every change, plus a dated copy each week. A OneDrive 
 online as well. After a Windows reset or on a new PC, install Relay and click **Restore a
 backup** on the sign-in screen. Music files aren't part of the backup.
 
+## Relay Online
+
+Relay can talk to a **Relay Online** server: a small Cloudflare Worker (the source is in
+`server/`) that gives every account a username, lets friends see what you play, keeps an
+encrypted copy of your library so another PC can pick it up, makes short share links and
+holds listen-together rooms.
+
+- **Your password never leaves the PC.** Two keys come from it with Argon2: one proves the
+  account to the server (which keeps only its hash), the other encrypts the library, so the
+  server can't read it.
+- **Nothing is shared unless you ask.** The server is only used for what you turn on in
+  Settings → Online: the online account, "Show what I play", the library sync and short
+  links. A private session sends nothing.
+- **The server address is yours to choose.** The build knows one address, and Settings →
+  Online → **Server address** points Relay at another one (a Worker of your own, or one
+  running on your own machine at `http://127.0.0.1:8787`).
+
+A second PC gets the library back with **Restore from Relay Online** on the sign-in screen:
+sign in with your username and password, and the synced library comes down and is restored.
+
+### Running your own server
+
+```
+cd server
+npm install
+npx wrangler login               # once, in a browser
+npx wrangler d1 migrations apply relay --remote
+npx wrangler secret put TICKET_SECRET
+npx wrangler secret put ADMIN_KEY
+npx wrangler deploy
+```
+
+`TICKET_SECRET` signs the one-minute tickets for the rooms' WebSockets and `ADMIN_KEY` opens
+the owner's statistics page (`/admin`); both are secrets, so they never go into the repository.
+Write the address of the deployed Worker into `server/url.txt` (also not in the repository) and
+build the app: it takes that address as the one to use. The Worker itself is tested with:
+
+```
+cd server
+npx wrangler dev --port 8787 --ip 127.0.0.1   # in one window
+npm test                                       # in another
+```
+
 ## When something stops working
 
 Settings → Cache & Storage → **Check connection** tests your internet and each service. Most
@@ -112,6 +155,9 @@ npm test             # frontend unit tests
 cd src-tauri
 cargo test           # backend unit tests
 cargo clippy --all-targets
+cd ../server
+npm run check        # the Worker's syntax
+npm test             # the Worker's protocol (needs `npx wrangler dev` running)
 ```
 
 ### Releasing
@@ -144,3 +190,7 @@ talks to the music services, LRCLIB (lyrics), Google Translate (only when you tu
 translation; or DeepL with your own key), SponsorBlock (song hashes only, to skip talking
 intros in music videos) and GitHub (updates and helper downloads). The YouTube sign-in is
 optional; its cookies are kept in Windows Credential Manager.
+
+With Relay Online turned on, the server knows your username, the friends you added, the song
+you are playing (only while "Show what I play" is on) and an encrypted blob of your library it
+can't read. The blob's key comes from your password and never leaves the PC.

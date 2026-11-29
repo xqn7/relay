@@ -444,6 +444,9 @@ class Player {
 
   private applyPrepared(item: Q.QueueItem, prepared: Prepared): void {
     this.via = prepared.via;
+    // The song may play through another service (an imported song): a room follows the
+    // service that really plays, so it hears the same audio.
+    if (prepared.via) this.onPlaybackChange?.("track");
     if (prepared.standIn) {
       ui.toast(t("toast.standIn", { source: sourceLabel(prepared.standIn.source), title: item.track.title }), "info");
     }
@@ -813,6 +816,8 @@ function mediaInfo(track: Track): NowPlayingInfo {
     // Artist ids of YouTube songs are YouTube Music ids, which is where the photo comes from.
     artistId: track.source === "youtube" ? (track.artists[0]?.id ?? null) : null,
     links: { youtube: link("youtube"), soundcloud: link("soundcloud"), spotify: link("spotify") },
+    source: track.source,
+    sourceId: track.sourceId,
   };
 }
 

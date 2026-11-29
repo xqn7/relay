@@ -77,12 +77,17 @@ pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, pas
     // The username is what friends add; it has to be free before anything is created.
     let online_ready = crate::online::available(&state.db);
     let username = username.unwrap_or_default();
+    let mut online_error = None;
     if online_ready {
         if !crate::online::valid_username(&username) {
             return Err(AppError::new("bad_username", ""));
         }
-        if !crate::online::username_free(&state, &username).await? {
-            return Err(AppError::new("username_taken", ""));
+        // A server that doesn't answer must not stop the local account: the name can be
+        // made later in Settings → Online.
+        match crate::online::username_free(&state, &username).await {
+            Ok(true) => {}
+            Ok(false) => return Err(AppError::new("username_taken", "")),
+            Err(e) => online_error = Some(e.code.to_string()),
         }
     }
     let db = state.db.clone();
@@ -90,8 +95,7 @@ pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, pas
     let created = blocking(move || accounts::create(&db, &email, &pw, keep)).await?;
     // The online account is a bonus: when the server doesn't answer, the local account stays
     // and the username can be made later in Settings → Online.
-    let mut online_error = None;
-    if online_ready {
+    if online_ready && online_error.is_none() {
         if let Err(e) = crate::online::register(&state, &created.account.id, &username, &password).await {
             crate::online::forget(&state, &created.account.id);
             online_error = Some(e.code.to_string());
@@ -359,7 +363,7 @@ static WARMING: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> = std::sync::La
 #[tauri::command]
 pub async fn account_change_password(state: St<'_>, current_password: String, new_password: String) -> AppResult<()> {
     let id = current(&state)?.id;
-    if crate::online::username(&state, &id).is_some() {
+    if crate::online::username(&state.db, &id).is_some() {
         let check = (state.db.clone(), id.clone(), current_password.clone());
         blocking(move || accounts::check_password(&check.0, &check.1, &check.2)).await?;
         crate::online::change_password(state.inner(), &id, &current_password, &new_password).await?;
