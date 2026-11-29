@@ -116,6 +116,10 @@ pub(crate) const BROWSER_ARGS: &str =
 
 const FFMPEG_PREFETCH_DELAY: Duration = Duration::from_secs(60);
 
+/// Device setting: when this run started. A run that shuts down cleanly removes it, so the
+/// next start knows whether the last one ended badly (a crash, or a closed window).
+pub(crate) const STARTED_KEY: &str = "app.started";
+
 /// Only the app's own pages may load in the window; everything else opens in the browser.
 pub(crate) fn is_app_url(url: &tauri::Url) -> bool {
     match url.scheme() {
@@ -254,6 +258,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     report::catch_panics(&state);
     if library_damaged {
         report::error(&state, "library_damaged", "the library file was damaged at start and set aside");
+    }
+    // The last run leaves its mark here; a clean exit takes it away again.
+    let unclean = state.db.device_get(STARTED_KEY).ok().flatten().is_some();
+    let _ = state.db.device_set(STARTED_KEY, &crate::util::now_secs().to_string());
+    if unclean {
+        eprintln!("the previous run did not shut down cleanly (a crash, or the app was closed the hard way)");
     }
     {
         let app = handle.clone();

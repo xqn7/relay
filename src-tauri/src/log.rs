@@ -9,6 +9,8 @@ use windows::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
 
 const LOG: &str = "relay.log";
 const OLD_LOG: &str = "relay.old.log";
+/// Marks the part of the log that was copied from the run before.
+const LAST_RUN: &str = "--- the previous run's log ---";
 /// The copied details carry this many of the newest log lines.
 const TAIL_LINES: usize = 80;
 
@@ -23,6 +25,9 @@ pub fn start(dir: &Path) {
     }
     let path = dir.join(LOG);
     let _ = std::fs::rename(&path, dir.join(OLD_LOG));
+    // What the run before left behind, kept in this run's log: a crash is only readable while
+    // its log is still there.
+    let previous = std::fs::read_to_string(dir.join(OLD_LOG)).ok().map(|t| previous_tail(&t)).filter(|t| !t.trim().is_empty());
     let file = match std::fs::File::create(&path) {
         Ok(f) => f,
         Err(_) => return,
@@ -33,6 +38,10 @@ pub fn start(dir: &Path) {
     if unsafe { SetStdHandle(STD_ERROR_HANDLE, handle) }.is_ok() {
         let _ = PATH.set(path);
         eprintln!("{} {} started", crate::app_name(), env!("CARGO_PKG_VERSION"));
+        if let Some(previous) = previous {
+            eprintln!("{LAST_RUN}");
+            eprintln!("{previous}");
+        }
     }
 }
 
@@ -40,5 +49,16 @@ pub fn start(dir: &Path) {
 pub fn tail() -> String {
     let Some(text) = PATH.get().and_then(|p| std::fs::read_to_string(p).ok()) else { return String::new() };
     let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
+}
+
+/// The last run's own lines: the part it copied from the run before is left out, so the log
+/// doesn't grow with every start. What a crash left behind stays readable after a restart.
+fn previous_tail(text: &str) -> String {
+    let cut = match text.rfind(LAST_RUN) {
+        Some(at) => text[at..].find('\n').map(|end| at + end + 1).unwrap_or(at),
+        None => 0,
+    };
+    let lines: Vec<&str> = text[cut..].lines().collect();
     lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
 }
