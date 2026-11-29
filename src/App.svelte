@@ -51,8 +51,8 @@
   async function signOut() {
     await player.saveNow().catch(() => {});
     await player.reset();
-    await api.signOut();
     online.leaveRoom();
+    await api.signOut();
     library.reset();
     offline.reset();
     history.reset();

@@ -9,7 +9,7 @@ First step for any report: **Settings → Cache & Storage → Check connection**
 failure toasts). It tests each service separately and "Copy error details" gives the exact
 error. Rust log lines go to the terminal when Relay runs with `npm run tauri dev`.
 
-All paths below are under `src-tauri/src/`.
+All paths below are under `src-tauri/src/` (the Relay Online server is in `server/`).
 
 ## YouTube audio (yt-dlp)
 
@@ -108,6 +108,34 @@ in `matcher.rs` and a test next to the existing ones. Users can fix single songs
 Covers load through `relay://img/...` (`covers.rs`). HD cover rules (rewriting Google/Apple
 image URLs to 1200 px, YouTube `maxresdefault`) are in `hd_variant`.
 
+## Relay Online (the Worker)
+
+The server is in `server/` (Cloudflare Worker, D1, KV, one Durable Object for the rooms). It only
+speaks to the app through the paths in `server/src/index.js`.
+
+- **The app can't reach the server** ("Couldn't reach the Relay Online server"): check the
+  address in Settings → Online → Server address, then `npx wrangler tail` while the app tries
+  again. The app's own errors are in `relay.log` (the same file the error report sends).
+- **A username is refused**: the server checks the shape (`^[a-z0-9][a-z0-9_.]{2,19}$`) and
+  whether it's taken; the app checks the same shape before it asks the server. A name that was
+  taken in the meantime comes back as `username_taken`.
+- **Sign-in fails with `too_many_tries`**: the server locks an account for 10 minutes after 8
+  wrong tries (`LOCK_AFTER`, `LOCK_MS` in `server/src/index.js`). The lock is a row in the
+  `users` table; `UPDATE users SET failed_logins=0, locked_until=0 WHERE username=?` clears it.
+- **The rooms don't connect**: the WebSocket address comes from `online_room_socket`, which asks
+  for a one-minute ticket. The ticket is signed with `TICKET_SECRET`; if that secret is missing
+  or was rotated, the ticket endpoint answers 500 and no room opens. Set it again with
+  `npx wrangler secret put TICKET_SECRET`.
+- **The library sync fails**: the blob in KV is encrypted on the PC with a key from the
+  password; the server only stores bytes. A blob that was uploaded with another password can't
+  be opened and comes back as `bad_file`. `GET /v1/sync` answers 404 when nothing was synced
+  yet (`no_sync` in the app).
+- **Short links**: `/v1/links` is open to anyone, so it's limited (30 links an hour per
+  address, `LIMIT_LINKS`) and its rows expire after a month (`LINK_LIFE_MS`). The link id is
+  seven characters; `POST /v1/links` with the same data gives the same id back.
+- **The install count**: `POST /v1/ping` is limited to four times a day per install
+  (`LIMIT_PING`). It's only a number; nothing about the person is sent.
+
 ## Other moving parts
 
 - **ffmpeg download** (video import, MP3 export, waveforms): `tools.rs`, from Gyan's GitHub
@@ -127,6 +155,9 @@ cargo clippy --all-targets
 cd ..
 npm run check
 npm test
+cd server
+npm run check
+npm test          # needs `npx wrangler dev --port 8787 --ip 127.0.0.1` running
 ```
 
 Then play a song from the fixed service in the real app, and run the connection check.

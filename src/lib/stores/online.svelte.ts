@@ -15,9 +15,12 @@ class OnlineStore {
   activityOn = $state(false);
   /** The listen-together room. */
   room = new RoomClient();
+  /** The last state that came from the room. */
+  private roomState: RoomState | null = null;
 
   constructor() {
     this.room.onState = (state) => this.applyRoomState(state);
+    this.room.sendState = () => this.sendRoomState();
     player.onPlaybackChange = () => this.sendRoomState();
   }
 
@@ -27,7 +30,8 @@ class OnlineStore {
     if (!this.available) return;
     this.status = await api.onlineStatus().catch(() => null);
     if (!this.status?.username) return;
-    this.activityOn = await api.onlineActivityOn().catch(() => false);
+    // When the server can't be reached the last known state stays on screen.
+    this.activityOn = await api.onlineActivityOn().catch(() => this.activityOn);
     await this.refreshFriends();
   }
 
@@ -60,6 +64,7 @@ class OnlineStore {
 
   /** Leaves the room. */
   leaveRoom(): void {
+    this.roomState = null;
     this.room.leave();
   }
 
@@ -84,11 +89,21 @@ class OnlineStore {
     if (!this.room.code || !this.room.connected) return;
     const track = this.roomTrack();
     if (!track) return;
-    this.room.send(track, player.livePositionMs(), player.playing);
+    const positionMs = player.livePositionMs();
+    const playing = player.playing;
+    // The song the room is playing, exactly where the room says it is: that is not news.
+    // Anything else (a new song, a pause, a jump) is.
+    const room = this.roomState;
+    if (room && room.track.id === track.id && room.playing === playing) {
+      const expected = room.positionMs + (Date.now() - room.at);
+      if (Math.abs(expected - positionMs) < 2500) return;
+    }
+    this.room.send(track, positionMs, playing);
   }
 
   /** Follows what the room plays. */
   private applyRoomState(state: RoomState): void {
+    this.roomState = state;
     const track = toTrack(state.track);
     const current = player.current?.track;
     // Where the room is now: the time it sent it, plus what passed since.

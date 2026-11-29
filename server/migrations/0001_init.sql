@@ -10,7 +10,8 @@ CREATE TABLE users (
   display TEXT NOT NULL,
   -- SHA-256 of the key Relay derives from the password (Argon2, on the user's PC).
   auth_hash TEXT NOT NULL,
-  activity_on INTEGER NOT NULL DEFAULT 1,
+  -- Sharing what you play is off until the user turns it on.
+  activity_on INTEGER NOT NULL DEFAULT 0,
   failed_logins INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL

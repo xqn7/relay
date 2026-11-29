@@ -114,4 +114,34 @@ describe("the room client", () => {
     expect(client.connected).toBe(false);
     expect(roomSet).toHaveBeenLastCalledWith(null);
   });
+
+  it("sets the song when it opens the room", async () => {
+    const client = new RoomClient();
+    const seed = vi.fn();
+    client.sendState = seed;
+    await client.host();
+    // The socket opens a moment later.
+    expect(seed).not.toHaveBeenCalled();
+    FakeSocket.last!.onopen?.();
+    expect(seed).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the room's song instead of setting its own", async () => {
+    const client = new RoomClient();
+    const seed = vi.fn();
+    client.sendState = seed;
+    await client.join("ABC123");
+    FakeSocket.last!.onopen?.();
+    FakeSocket.last!.onmessage?.({ data: JSON.stringify({ type: "welcome", state, members: ["host"] }) });
+    expect(seed).not.toHaveBeenCalled();
+  });
+
+  it("sets the song when it comes to an empty room", async () => {
+    const client = new RoomClient();
+    const seed = vi.fn();
+    client.sendState = seed;
+    await client.join("ABC123");
+    FakeSocket.last!.onmessage?.({ data: JSON.stringify({ type: "welcome", state: null, members: ["host"] }) });
+    expect(seed).toHaveBeenCalledTimes(1);
+  });
 });

@@ -20,6 +20,7 @@
   let password = $state("");
   let accountError = $state("");
   let accountBusy = $state(false);
+  let activityError = $state("");
 
   const username = $derived(online.status?.username ?? null);
 
@@ -29,8 +30,9 @@
     if (code === "username_taken") return t("online.usernameTaken");
     if (code === "wrong_login") return t("online.wrongLogin");
     if (code === "too_many_tries") return t("online.tooManyTries");
-    if (code === "service_error") return t("online.serverUnreachable");
+    if (["service_error", "offline", "network", "timeout"].includes(code)) return t("online.serverUnreachable");
     if (code === "no_user") return t("online.noUser");
+    if (code === "online_signed_out") return t("online.signedOut");
     return t("error.generic");
   }
 
@@ -105,6 +107,7 @@
       await online.refreshFriends();
     } catch (e) {
       friendError = accountErrorText(e);
+      ui.toast(friendError, "alert");
     } finally {
       friendBusy = false;
     }
@@ -112,25 +115,29 @@
 
   // ---- sync ----
   let syncBusy = $state(false);
+  let syncError = $state("");
 
   async function toggleSync(on: boolean) {
+    syncError = "";
     try {
       await api.onlineSetSync(on);
       await online.load();
       if (on) ui.toast(t("online.syncOn"), "check");
     } catch (e) {
-      accountError = accountErrorText(e);
+      syncError = accountErrorText(e);
     }
   }
 
   async function syncNow() {
+    syncError = "";
     syncBusy = true;
     try {
       await api.onlineSyncNow();
       await online.load();
       ui.toast(t("online.syncDone"), "check");
     } catch (e) {
-      accountError = accountErrorText(e);
+      syncError = accountErrorText(e);
+      ui.toast(syncError, "alert");
     } finally {
       syncBusy = false;
     }
@@ -155,6 +162,7 @@
       roomCode = code;
     } catch (e) {
       roomError = accountErrorText(e);
+      ui.toast(roomError, "alert");
     } finally {
       roomBusy = false;
     }
@@ -168,6 +176,7 @@
       roomCode = "";
     } catch (e) {
       roomError = accountErrorText(e);
+      ui.toast(roomError, "alert");
     } finally {
       roomBusy = false;
     }
@@ -196,16 +205,29 @@
       serverError = isAppError(e) && e.code === "bad_url" ? t("online.badUrl") : t("error.generic");
     }
   }
+
+  // While a request is waiting for an answer the list is asked again now and then, so the
+  // page notices when the other side says yes.
+  $effect(() => {
+    const pending = (online.friends?.outgoing.length ?? 0) + (online.friends?.incoming.length ?? 0);
+    if (!pending) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) online.refreshFriends();
+    }, 8000);
+    return () => window.clearInterval(timer);
+  });
 </script>
 
 {#if !online.available}
   <h3>{t("online.title")}</h3>
   <div class="card">
-    <SettingRow label={t("online.unavailable")} desc={t("online.unavailableDesc")}>
-      <Button variant="secondary" onclick={() => (ui.settingsOpen = false)}>{t("settings.close")}</Button>
-    </SettingRow>
+    <div class="form">
+      <p class="desc">{t("online.unavailableDesc")}</p>
+    </div>
   </div>
-{:else}
+{/if}
+
+{#if online.available}
   {#if visible("online.account", "online.accountDesc")}
     <h3>{t("online.account")}</h3>
     <div class="card">
@@ -220,7 +242,7 @@
         <div class="form">
           <p class="desc">{t("online.accountDesc")}</p>
           <Field label={t("online.username")} bind:value={user} placeholder={t("online.usernamePlaceholder")} error={accountError} />
-          <Field label={t("auth.password")} type="password" bind:value={password} error={accountError ? "" : ""} autocomplete="current-password" />
+          <Field label={t("auth.password")} type="password" bind:value={password} autocomplete="current-password" />
           <div class="actions">
             <Button variant="secondary" busy={accountBusy} disabled={!user.trim() || !password} onclick={signIn}>{t("online.signIn")}</Button>
             <Button variant="primary" busy={accountBusy} disabled={!user.trim() || !password} onclick={createAccount}>{t("online.create")}</Button>
@@ -238,9 +260,17 @@
         <Toggle
           label={t("online.activity")}
           checked={online.activityOn}
-          onchange={(on) => online.setActivity(on).catch((e) => (accountError = accountErrorText(e)))} />
+          onchange={(on) =>
+            online
+              .setActivity(on)
+              .then(() => (activityError = ""))
+              .catch((e) => {
+                activityError = accountErrorText(e);
+                ui.toast(activityError, "alert");
+              })} />
       </SettingRow>
       <p class="note">{t("online.activityNote")}</p>
+      {#if activityError}<p class="error"><Icon name="alert" size={14} />{activityError}</p>{/if}
     </div>
   {/if}
 
@@ -254,6 +284,7 @@
         </div>
       </SettingRow>
       <p class="note">{t("online.lastSync", { when: lastSync })}</p>
+      {#if syncError}<p class="error"><Icon name="alert" size={14} />{syncError}</p>{/if}
     </div>
   {/if}
 
@@ -333,19 +364,20 @@
     </div>
   {/if}
 
-  {#if visible("online.server", "online.serverDesc")}
-    <h3>{t("online.server")}</h3>
-    <div class="card">
-      <div class="form">
-        <p class="desc">{t("online.serverDesc")}</p>
-        <Field label={t("online.serverAddress")} bind:value={serverUrl} placeholder={online.status?.server ?? "https://…"} error={serverError} />
-        <div class="actions">
-          <Button variant="secondary" onclick={saveServer}>{t("online.saveServer")}</Button>
-        </div>
-        {#if serverSaved}<p class="desc">{t("online.serverSaved")}</p>{/if}
+{/if}
+
+{#if visible("online.server", "online.serverDesc")}
+  <h3>{t("online.server")}</h3>
+  <div class="card">
+    <div class="form">
+      <p class="desc">{t("online.serverDesc")}</p>
+      <Field label={t("online.serverAddress")} bind:value={serverUrl} placeholder={online.status?.server ?? "https://…"} error={serverError} />
+      <div class="actions">
+        <Button variant="secondary" onclick={saveServer}>{t("online.saveServer")}</Button>
       </div>
+      {#if serverSaved}<p class="desc">{t("online.serverSaved")}</p>{/if}
     </div>
-  {/if}
+  </div>
 {/if}
 
 <style>
