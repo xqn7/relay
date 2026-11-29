@@ -20,7 +20,7 @@
         "font-src": "'self'",
         "img-src": "'self' data: blob: https: http://relay.localhost relay:",
         "media-src": "'self' blob: http://relay.localhost relay:",
-        "connect-src": "'self' ipc: http://ipc.localhost http://relay.localhost relay:",
+        "connect-src": "'self' ipc: http://ipc.localhost http://relay.localhost relay: ws: wss:",
         "object-src": "'none'",
         "base-uri": "'none'",
         "form-action": "'none'",

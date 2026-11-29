@@ -68,15 +68,33 @@ fn valid_base(u: &str) -> bool {
 }
 
 /// Sets (or clears) the address of a server of the user's own.
-pub fn set_address(db: &crate::db::Db, url: Option<&str>) -> AppResult<()> {
+pub fn set_address(state: &AppState, url: Option<&str>) -> AppResult<()> {
+    let before = configured(&state.db);
     let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
-        return db.device_delete("online.url");
+        state.db.device_delete("online.url")?;
+        after_address_change(state, before, configured(&state.db));
+        return Ok(());
     };
     let url = url.trim_end_matches('/');
     if !valid_base(url) {
         return Err(AppError::new("bad_url", ""));
     }
-    db.device_set("online.url", url)
+    state.db.device_set("online.url", url)?;
+    after_address_change(state, before, configured(&state.db));
+    Ok(())
+}
+
+/// Another server means another account: the token belongs to the old one, so every
+/// online account on this PC is signed out.
+fn after_address_change(state: &AppState, before: Option<String>, after: Option<String>) {
+    if before == after {
+        return;
+    }
+    for key in state.db.device_keys("online.user.").unwrap_or_default() {
+        if let Some(account) = key.strip_prefix("online.user.") {
+            forget(state, account);
+        }
+    }
 }
 
 pub fn available(db: &crate::db::Db) -> bool {
@@ -131,10 +149,13 @@ fn user_setting(account: &str) -> String {
 fn sync_setting(account: &str) -> String {
     format!("online.sync.{account}")
 }
+fn activity_setting(account: &str) -> String {
+    format!("online.activity.{account}")
+}
 
 /// The username linked to a local account, if any.
-pub fn username(state: &AppState, account: &str) -> Option<String> {
-    state.db.device_get(&user_setting(account)).ok().flatten()
+pub fn username(db: &crate::db::Db, account: &str) -> Option<String> {
+    db.device_get(&user_setting(account)).ok().flatten()
 }
 
 fn token(account: &str) -> AppResult<String> {
@@ -154,14 +175,16 @@ pub fn forget(state: &AppState, account: &str) {
     crate::secrets::delete(&key_name(account));
     let _ = state.db.device_delete(&user_setting(account));
     let _ = state.db.device_delete(&sync_setting(account));
+    let _ = state.db.device_delete(&activity_setting(account));
 }
 
-pub fn sync_on(state: &AppState, account: &str) -> bool {
-    username(state, account).is_some() && state.db.device_get(&sync_setting(account)).ok().flatten().as_deref() != Some("0")
+/// Whether the library goes to the server (off until the user turns it on).
+pub fn sync_on(db: &crate::db::Db, account: &str) -> bool {
+    username(db, account).is_some() && db.device_get(&sync_setting(account)).ok().flatten().as_deref() == Some("1")
 }
 
-pub fn set_sync(state: &AppState, account: &str, on: bool) -> AppResult<()> {
-    state.db.device_set(&sync_setting(account), if on { "1" } else { "0" })
+pub fn set_sync(db: &crate::db::Db, account: &str, on: bool) -> AppResult<()> {
+    db.device_set(&sync_setting(account), if on { "1" } else { "0" })
 }
 
 // ---- talking to the server -------------------------------------------------------------------
@@ -235,7 +258,13 @@ fn synced_at(state: &AppState, account: &str) -> Option<i64> {
 }
 
 pub fn status(state: &AppState, account: &str) -> Status {
-    Status { available: available(&state.db), username: username(state, account), sync_on: sync_on(state, account), server: configured(&state.db), synced_at: synced_at(state, account) }
+    Status {
+        available: available(&state.db),
+        username: username(&state.db, account),
+        sync_on: sync_on(&state.db, account),
+        server: configured(&state.db),
+        synced_at: synced_at(state, account),
+    }
 }
 
 pub async fn username_free(state: &AppState, name: &str) -> AppResult<bool> {
@@ -294,7 +323,7 @@ pub async fn delete_account(state: &AppState, account: &str) -> AppResult<()> {
 
 /// After the local password changed: the online keys follow, and the library is re-encrypted.
 pub async fn change_password(state: &Arc<AppState>, account: &str, old: &str, new: &str) -> AppResult<()> {
-    let Some(name) = username(state, account) else { return Ok(()) };
+    let Some(name) = username(&state.db, account) else { return Ok(()) };
     let (old_auth, _) = keys(&name, old).await?;
     let (new_auth, new_key) = keys(&name, new).await?;
     call_as(state, account, Method::POST, "/v1/account/password", Some(json!({ "oldAuthKey": old_auth, "newAuthKey": new_auth }))).await?;
@@ -305,11 +334,19 @@ pub async fn change_password(state: &Arc<AppState>, account: &str, old: &str, ne
 
 pub async fn set_activity_on(state: &AppState, account: &str, on: bool) -> AppResult<()> {
     call_as(state, account, Method::PUT, "/v1/account/settings", Some(json!({ "activityOn": on }))).await?;
+    state.db.device_set(&activity_setting(account), if on { "1" } else { "0" })?;
     Ok(())
 }
 
 pub async fn activity_on(state: &AppState, account: &str) -> AppResult<bool> {
-    Ok(call_as(state, account, Method::GET, "/v1/account", None).await?["activityOn"].as_bool().unwrap_or(true))
+    let on = call_as(state, account, Method::GET, "/v1/account", None).await?["activityOn"].as_bool().unwrap_or(false);
+    state.db.device_set(&activity_setting(account), if on { "1" } else { "0" })?;
+    Ok(on)
+}
+
+/// Whether this account shares what it plays (off until the user turns it on).
+fn sharing(db: &crate::db::Db, account: &str) -> bool {
+    db.device_get(&activity_setting(account)).ok().flatten().as_deref() == Some("1")
 }
 
 // ---- friends ---------------------------------------------------------------------------------
@@ -372,7 +409,11 @@ pub async fn friend_action(state: &AppState, account: &str, action: &str, name: 
 /// or this account isn't online.
 pub fn on_playback(state: &Arc<AppState>) {
     let Ok(account) = crate::commands::current(state).map(|a| a.id) else { return };
-    if username(state, &account).is_none() {
+    if username(&state.db, &account).is_none() {
+        return;
+    }
+    // Nothing is sent while the user keeps this to themselves.
+    if !sharing(&state.db, &account) {
         return;
     }
     let seq = state.online.activity_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -441,7 +482,7 @@ fn open(key: &[u8; 32], blob: &[u8]) -> AppResult<Vec<u8>> {
 
 /// The library changed: upload it once things have been quiet for a bit.
 pub fn sync_soon(state: &Arc<AppState>, account: &str) {
-    if !sync_on(state, account) {
+    if !sync_on(&state.db, account) {
         return;
     }
     let seq = state.online.sync_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -639,5 +680,21 @@ mod tests {
         for bad in ["http://relay.example", "ftp://relay.example", "https://", "relay.example", "https:// relay.example"] {
             assert!(!valid_base(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn nothing_is_shared_until_the_user_says_so() {
+        let db = crate::db::Db::in_memory();
+        let account = "account-1";
+        // No online account yet: nothing is sent anywhere.
+        assert!(!sync_on(&db, account));
+        assert!(!sharing(&db, account));
+        db.device_set(&user_setting(account), "xqn7").unwrap();
+        assert!(!sync_on(&db, account), "the library sync is off by default");
+        assert!(!sharing(&db, account), "what you play is off by default");
+        set_sync(&db, account, true).unwrap();
+        assert!(sync_on(&db, account));
+        db.device_set(&activity_setting(account), "1").unwrap();
+        assert!(sharing(&db, account));
     }
 }

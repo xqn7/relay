@@ -65,26 +65,36 @@ export class RoomClient {
   connected = $state(false);
   /** Set by the app: applies the room's state to the player. */
   onState: ((state: RoomState) => void) | null = null;
+  /** Set by the app: sends what this Relay plays to the room. */
+  sendState: (() => void) | null = null;
   private socket: WebSocket | null = null;
   /** Until this moment, changes are not sent back to the room. */
   private echoUntil = 0;
+  /** Whether this connection starts the room's song (the one who opened it). */
+  private seeds = false;
 
   /** Opens a new room and joins it. */
   async host(): Promise<string> {
     const code = await api.onlineRoomCreate();
-    await this.join(code);
+    await this.join(code, true);
     return code;
   }
 
   /** Joins a room by its code. */
-  async join(code: string): Promise<void> {
+  async join(code: string, host = false): Promise<void> {
     this.leave(false);
     const url = await api.onlineRoomSocket(code);
     this.code = code;
+    this.seeds = host;
     const socket = new WebSocket(url);
     this.socket = socket;
     socket.onopen = () => {
       this.connected = true;
+      // The one who opened the room sets the song: a guest follows what the room plays.
+      if (this.seeds) {
+        this.seeds = false;
+        this.sendState?.();
+      }
     };
     socket.onclose = () => {
       this.connected = false;
@@ -121,6 +131,8 @@ export class RoomClient {
     if (message.type === "welcome") {
       this.members = message.members ?? [];
       if (message.state) this.apply(message.state);
+      // A room with nothing in it: whoever is there sets the song.
+      else this.sendState?.();
       return;
     }
     if (message.type === "members") {

@@ -342,6 +342,16 @@ impl Db {
         Ok(())
     }
 
+    /// The keys of the device settings that start with `prefix` (with the prefix left on).
+    pub fn device_keys(&self, prefix: &str) -> AppResult<Vec<String>> {
+        self.with(|c| {
+            let mut stmt = c.prepare("SELECT key FROM device_settings WHERE key LIKE ?1 ESCAPE '\\'")?;
+            let like = format!("{}%", prefix.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+            let rows = stmt.query_map([like], |r| r.get::<_, String>(0))?;
+            rows.collect()
+        })
+    }
+
     pub fn upsert_track(&self, t: &Track) -> AppResult<()> {
         self.with(|c| upsert_track_conn(c, t))
     }
