@@ -49,7 +49,10 @@
   const listens = $derived(track.listens ?? 0);
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Enter") onactivate();
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onactivate();
+    }
   }
 
   function artistClick(e: MouseEvent, i: number) {
@@ -67,7 +70,9 @@
   class:with-album={showAlbum}
   role="button"
   tabindex="0"
+  aria-label={`${track.title} — ${track.artists.map((artist) => artist.name).join(", ")}`}
   aria-pressed={selected}
+  aria-current={isCurrent ? "true" : undefined}
   onclick={(e) => onselect?.(e)}
   ondblclick={onactivate}
   onkeydown={onKey}

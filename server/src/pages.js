@@ -18,7 +18,16 @@ const STYLE = `
 const page = (title, inner) =>
   new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style>${STYLE}</style></head><body>${inner}</body></html>`,
-    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
+    {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'self' 'unsafe-inline'; img-src https: data:; connect-src 'self'",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "referrer-policy": "no-referrer",
+      },
+    },
   );
 
 export async function sharePage(env, id) {
@@ -38,7 +47,7 @@ export async function sharePage(env, id) {
 <a class="button" id="open" href="relay://link/${clean}">Open in Relay</a>
 <a class="quiet" href="https://github.com/xqn7/relay/releases/latest">Don't have Relay? Get it here</a></main>
 <script>
-const data = ${JSON.stringify(row.data)};
+const data = ${JSON.stringify(row.data).replace(/</g, "\\u003c")};
 location.href = "relay://link/${clean}";
 (async () => {
   const b64 = data.replaceAll("-", "+").replaceAll("_", "/");
@@ -50,8 +59,9 @@ location.href = "relay://link/${clean}";
   document.getElementById("count").textContent = songs.length + (songs.length === 1 ? " song" : " songs") + ". Relay asks to open it; say yes.";
   const ol = document.getElementById("songs");
   for (const s of songs.slice(0, 8)) {
+    if (!Array.isArray(s)) continue;
     const li = document.createElement("li");
-    li.textContent = s[2] + " ";
+    li.textContent = (s[2] || "") + " ";
     const by = document.createElement("span");
     by.textContent = s[3] || "";
     li.append(by);

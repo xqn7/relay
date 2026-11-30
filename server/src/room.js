@@ -5,6 +5,7 @@
 
 const MAX_MEMBERS = 10;
 const MAX_MESSAGE = 16 * 1024;
+const ROOM_LIFE_MS = 24 * 60 * 60 * 1000;
 
 export class Room {
   constructor(ctx) {
@@ -13,7 +14,11 @@ export class Room {
 
   async fetch(request) {
     const user = request.headers.get("x-user") || "?";
-    if (this.ctx.getWebSockets().length >= MAX_MEMBERS) return new Response("room is full", { status: 409 });
+    const existing = this.ctx.getWebSockets();
+    if (new Set(existing.map((socket) => socket.deserializeAttachment()?.user).filter(Boolean)).has(user)) {
+      return new Response("already in room", { status: 409 });
+    }
+    if (existing.length >= MAX_MEMBERS) return new Response("room is full", { status: 409 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [user]);
     server.serializeAttachment({ user });
@@ -23,8 +28,9 @@ export class Room {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  members() {
-    return [...new Set(this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment()?.user).filter(Boolean))];
+  members(excludingWs) {
+    const sockets = excludingWs ? this.ctx.getWebSockets().filter((s) => s !== excludingWs) : this.ctx.getWebSockets();
+    return [...new Set(sockets.map((ws) => ws.deserializeAttachment()?.user).filter(Boolean))];
   }
 
   broadcast(message, except) {
@@ -49,10 +55,22 @@ export class Room {
       return;
     }
     const from = ws.deserializeAttachment()?.user ?? "?";
-    if (msg.type === "state" && msg.track && typeof msg.track.id === "string") {
+    if (msg.type === "state" && msg.track && typeof msg.track.id === "string" && typeof msg.track.title === "string") {
+      const pos = Number(msg.positionMs);
+      const positionMs = Number.isFinite(pos) && pos >= 0 ? Math.min(Math.floor(pos), 24 * 60 * 60 * 1000) : 0;
+      const track = {
+        id: String(msg.track.id).slice(0, 100),
+        title: String(msg.track.title).slice(0, 300),
+        artist: typeof msg.track.artist === "string" ? msg.track.artist.slice(0, 300) : "",
+        cover: typeof msg.track.cover === "string" && /^https?:\/\//.test(msg.track.cover) ? msg.track.cover.slice(0, 800) : null,
+        durationMs: Number.isFinite(msg.track.durationMs) ? Math.max(0, Math.min(Math.floor(msg.track.durationMs), 24 * 3600 * 1000)) : 0,
+        source: typeof msg.track.source === "string" ? msg.track.source.slice(0, 20) : null,
+        sourceId: typeof msg.track.sourceId === "string" ? msg.track.sourceId.slice(0, 120) : null,
+      };
       // The room keeps the latest state for people who join later.
-      const state = { track: msg.track, positionMs: Number(msg.positionMs) || 0, playing: !!msg.playing, at: Date.now(), by: from };
+      const state = { track, positionMs, playing: !!msg.playing, at: Date.now(), by: from };
       await this.ctx.storage.put("state", state);
+      await this.ctx.storage.setAlarm(state.at + ROOM_LIFE_MS);
       this.broadcast({ type: "state", state }, ws);
     }
   }
@@ -63,6 +81,26 @@ export class Room {
     } catch {
       // Already closed.
     }
-    this.broadcast({ type: "members", members: this.members().filter((u) => u !== ws.deserializeAttachment()?.user) });
+    const currentMembers = this.members(ws);
+    if (currentMembers.length === 0) {
+      await this.ctx.storage.delete("state");
+      await this.ctx.storage.deleteAlarm();
+    }
+    this.broadcast({ type: "members", members: currentMembers }, ws);
+  }
+
+  async webSocketError(ws, _error) {
+    await this.webSocketClose(ws);
+  }
+
+  async alarm() {
+    const state = await this.ctx.storage.get("state");
+    if (!state) return;
+    const expiresAt = state.at + ROOM_LIFE_MS;
+    if (expiresAt <= Date.now()) {
+      await this.ctx.storage.delete("state");
+      return;
+    }
+    await this.ctx.storage.setAlarm(expiresAt);
   }
 }

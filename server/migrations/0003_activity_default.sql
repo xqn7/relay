@@ -2,14 +2,14 @@
 -- already ran the first migration have 1 there, and SQLite can't change a column's default,
 -- so the table is rebuilt.
 --
--- Dropping a table takes the rows that point at it with it, so they are kept aside first and
--- put back afterwards. The ids don't change, so they still fit their references.
+-- Dropping users cascades into dependent tables, so retain their rows and restore them after
+-- the table has been recreated with the same user IDs.
 CREATE TABLE sessions_keep AS SELECT * FROM sessions;
 CREATE TABLE friends_keep AS SELECT * FROM friends;
 CREATE TABLE activity_keep AS SELECT * FROM activity;
 CREATE TABLE rooms_keep AS SELECT * FROM rooms;
 
-CREATE TABLE users_new (
+CREATE TABLE IF NOT EXISTS users_new (
   id TEXT PRIMARY KEY,
   -- Lower-case, unique: what friends type to add each other.
   username TEXT NOT NULL UNIQUE,
@@ -24,7 +24,7 @@ CREATE TABLE users_new (
   created_at INTEGER NOT NULL
 );
 
-INSERT INTO users_new (id, username, display, auth_hash, activity_on, failed_logins, locked_until, created_at)
+INSERT OR IGNORE INTO users_new (id, username, display, auth_hash, activity_on, failed_logins, locked_until, created_at)
   SELECT id, username, display, auth_hash, activity_on, failed_logins, locked_until, created_at FROM users;
 
 DROP TABLE users;

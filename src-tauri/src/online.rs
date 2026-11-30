@@ -220,7 +220,11 @@ async fn call(state: &AppState, method: Method, path: &str, auth: Option<&str>, 
     }
     let resp = req.send().await?;
     let status = resp.status();
-    let value: Value = resp.json().await.unwrap_or(Value::Null);
+    let value: Value = match resp.json().await {
+        Ok(v) => v,
+        Err(e) if status.is_success() => return Err(AppError::new("invalid_response", format!("malformed JSON: {e}"))),
+        Err(_) => Value::Null,
+    };
     if status.is_success() {
         return Ok(value);
     }
@@ -423,6 +427,12 @@ pub fn on_playback(state: &Arc<AppState>) {
         if state.online.activity_seq.load(Ordering::SeqCst) != seq {
             return;
         }
+        if !matches!(crate::commands::current(&state), Ok(current) if current.id == account) {
+            return;
+        }
+        if !sharing(&state.db, &account) {
+            return;
+        }
         let private = state.private.load(Ordering::Relaxed);
         let body = if private { None } else { activity_body(&state) };
         let result = match body {
@@ -490,6 +500,9 @@ pub fn sync_soon(state: &Arc<AppState>, account: &str) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(SYNC_SETTLE).await;
         if state.online.sync_seq.load(Ordering::SeqCst) == seq {
+            if !sync_on(&state.db, &account) {
+                return;
+            }
             if let Err(e) = upload(&state, &account).await {
                 eprintln!("sync upload failed: {e}");
             }

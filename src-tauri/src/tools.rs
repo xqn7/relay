@@ -690,20 +690,28 @@ impl Tools {
         let mut cmd = tokio::process::Command::new(exe);
         cmd.args(["-f", format, "--no-playlist", "--no-warnings", "--print", "url", "--print", "ext", "--print", "filesize"]);
         // Signed in: yt-dlp reads the cookies from a file that only exists for this one run.
+        // Cleaned up on drop so timeouts or cancellations never leave cookies on disk.
+        struct CookieGuard(Option<PathBuf>);
+        impl Drop for CookieGuard {
+            fn drop(&mut self) {
+                if let Some(path) = self.0.take() {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+
         let cookies = self.cookies.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        let cookie_file = match cookies {
+        let cookie_guard = match cookies {
             Some(text) => {
                 let path = self.dir.join(format!("cookies-{}.download", crate::util::uuid_v4()));
                 tokio::fs::write(&path, text).await?;
                 cmd.arg("--cookies").arg(&path);
-                Some(path)
+                CookieGuard(Some(path))
             }
-            None => None,
+            None => CookieGuard(None),
         };
         let out = cmd.arg(format!("https://www.youtube.com/watch?v={video_id}")).creation_flags(CREATE_NO_WINDOW).kill_on_drop(true).output().await;
-        if let Some(path) = cookie_file {
-            let _ = tokio::fs::remove_file(path).await;
-        }
+        drop(cookie_guard);
         let out = out?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);

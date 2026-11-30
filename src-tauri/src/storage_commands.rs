@@ -108,7 +108,7 @@ pub fn storage_open(state: St, what: String) -> AppResult<()> {
         _ => return Err(AppError::new("invalid_input", "unknown folder")),
     };
     std::fs::create_dir_all(&folder)?;
-    std::process::Command::new("explorer.exe").arg(folder).spawn()?;
+    crate::util::reveal_in_explorer(&folder, false)?;
     Ok(())
 }
 

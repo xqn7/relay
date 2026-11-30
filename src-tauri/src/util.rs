@@ -1,5 +1,43 @@
 use argon2::password_hash::rand_core::{OsRng, RngCore};
+use std::path::Path;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Recovers poisoned locks so one panic doesn't permanently disable an unrelated subsystem.
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Lowercase hexadecimal without allocating a temporary String for each byte.
+pub fn hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Opens a path in Explorer, optionally selecting a file rather than opening its folder.
+pub fn reveal_in_explorer(path: &Path, select: bool) -> std::io::Result<()> {
+    let mut command = Command::new("explorer.exe");
+    if select && path.is_file() {
+        let mut arg = std::ffi::OsString::from("/select,");
+        arg.push(path);
+        command.arg(arg);
+    } else {
+        command.arg(path);
+    }
+    command.spawn().map(|_| ())
+}
+
+/// Opens an https URL in the user's default browser through Explorer.
+pub fn open_external(url: &str) -> std::io::Result<()> {
+    Command::new("explorer.exe").arg(url).spawn().map(|_| ())
+}
 
 pub fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -29,7 +67,12 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
 
 /// RFC 4122 v4 UUID. Every syncable row gets one so records can be merged across PCs later.
 pub fn uuid_v4() -> String {
-    let mut b = random_bytes::<16>();
+    static FALLBACK_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let mut b = [0u8; 16];
+    if OsRng.try_fill_bytes(&mut b).is_err() {
+        b[..8].copy_from_slice(&now_millis().to_le_bytes());
+        b[8..].copy_from_slice(&FALLBACK_COUNTER.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+    }
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();

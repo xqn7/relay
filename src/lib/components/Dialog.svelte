@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { onMount } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { t } from "../i18n/index.svelte";
   import IconButton from "./IconButton.svelte";
@@ -13,11 +14,35 @@
     footer,
   }: { title: string; sub?: string; width?: number; onclose: () => void; children: Snippet; footer?: Snippet } = $props();
 
+  let dialogEl: HTMLDivElement;
+
+  onMount(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    queueMicrotask(() => dialogEl?.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])")?.focus() ?? dialogEl?.focus());
+    return () => previous?.isConnected && previous.focus();
+  });
+
   function onKey(e: KeyboardEvent) {
     // Marked as used, so the window under the dialog (Settings) stays open.
     if (e.key === "Escape") {
       e.preventDefault();
       onclose();
+      return;
+    }
+    if (e.key !== "Tab" || !dialogEl) return;
+    const focusable = [...dialogEl.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")]
+      .filter((element) => element.getAttribute("aria-hidden") !== "true");
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) {
+      e.preventDefault();
+      dialogEl.focus();
+    } else if (e.shiftKey && (document.activeElement === first || !dialogEl.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !dialogEl.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus();
     }
   }
 </script>
@@ -25,7 +50,7 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="scrim" role="presentation" onpointerdown={onclose} transition:fade={{ duration: 150 }}></div>
-<div class="dialog glass" role="dialog" aria-modal="true" aria-label={title} style:width="{width}px" transition:scale={{ start: 0.97, duration: 170 }}>
+<div bind:this={dialogEl} class="dialog glass" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" style:width="{width}px" transition:scale={{ start: 0.97, duration: 170 }}>
   <header>
     <div class="titles">
       <h2>{title}</h2>

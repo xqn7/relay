@@ -315,6 +315,17 @@ impl Db {
         Ok(f(&conn)?)
     }
 
+    /// Runs application-level work atomically, including validation failures.
+    pub fn transaction<T>(&self, f: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
+        #[cfg(debug_assertions)]
+        let _guard = reentry::enter();
+        let conn = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let tx = conn.unchecked_transaction()?;
+        let result = f(&tx)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
     pub fn device_get(&self, key: &str) -> AppResult<Option<String>> {
         self.with(|c| {
             c.query_row("SELECT value FROM device_settings WHERE key=?1", [key], |r| r.get(0)).optional()

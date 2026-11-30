@@ -12,6 +12,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use crate::util::lock;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 use tokio::sync::Semaphore;
@@ -67,10 +68,6 @@ pub struct Finished {
     pub unmatched: Vec<Track>,
     pub skipped: Vec<Skipped>,
     pub truncated: bool,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// Follows a share link to the page it points to and reads the real link from there.

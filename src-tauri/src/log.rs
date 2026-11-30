@@ -2,9 +2,10 @@
 //! They go to relay.log in the app's local folder instead, where the connection check can
 //! include them in its copied details. The previous run's log is kept as relay.old.log.
 
+use std::io::{Read, Seek, SeekFrom};
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
 
 const LOG: &str = "relay.log";
@@ -42,12 +43,25 @@ pub fn start(dir: &Path) {
             eprintln!("{LAST_RUN}");
             eprintln!("{previous}");
         }
+    } else {
+        unsafe { let _ = CloseHandle(handle); }
     }
 }
 
 /// The newest lines of this run's log ("" without a log).
 pub fn tail() -> String {
-    let Some(text) = PATH.get().and_then(|p| std::fs::read_to_string(p).ok()) else { return String::new() };
+    let Some(p) = PATH.get() else { return String::new() };
+    let Ok(mut f) = std::fs::File::open(p) else { return String::new() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let to_read = len.min(128 * 1024);
+    if f.seek(SeekFrom::End(-(to_read as i64))).is_err() {
+        return String::new();
+    }
+    let mut buf = vec![0u8; to_read as usize];
+    if f.read_exact(&mut buf).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
 }

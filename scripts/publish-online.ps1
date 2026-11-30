@@ -19,8 +19,17 @@ $root = Split-Path $PSScriptRoot -Parent
 $keys = Join-Path $env:USERPROFILE ".relay-keys"
 $server = Join-Path $root "server"
 
+$origLocation = Get-Location
+$origErrorAction = $ErrorActionPreference
+
+function RestoreEnvironment {
+  Set-Location $origLocation
+  $global:ErrorActionPreference = $origErrorAction
+}
+
 function Fail($message) {
   Write-Host $message -ForegroundColor Yellow
+  RestoreEnvironment
   exit 1
 }
 
@@ -57,10 +66,11 @@ $out = npx.cmd wrangler deploy 2>&1 | Out-String
 Write-Host $out
 if ($LASTEXITCODE -ne 0) { Fail "The deploy failed. Does the account have a workers.dev subdomain?" }
 
-$url = [regex]::Match($out, "https://[a-z0-9.-]+\.workers\.dev").Value
+$urlMatch = [regex]::Match($out, "https://[a-zA-Z0-9.-]+\.(?:workers\.dev|[a-zA-Z0-9.-]+)")
+$url = $urlMatch.Value
 if (-not $url) { Fail "Couldn't read the address out of the deploy output." }
 $urlFile = Join-Path $server "url.txt"
-Set-Content -Path $urlFile -Value $url -Encoding UTF8
+[System.IO.File]::WriteAllText($urlFile, $url, [System.Text.UTF8Encoding]::new($false))
 Write-Host "The app now talks to $url (the address is in server\url.txt, which is not in the repository)." -ForegroundColor Green
 
 if ($Build) {
@@ -69,3 +79,5 @@ if ($Build) {
   npm.cmd run app
   if ($LASTEXITCODE -ne 0) { Fail "The build failed." }
 }
+
+RestoreEnvironment

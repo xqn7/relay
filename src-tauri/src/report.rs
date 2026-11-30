@@ -143,7 +143,10 @@ pub fn catch_panics(state: &Arc<AppState>) {
     std::panic::set_hook(Box::new(move |info| {
         default(info);
         if let Some(state) = state.upgrade() {
-            error(&state, "panic", &info.to_string());
+            let msg = info.to_string();
+            tauri::async_runtime::block_on(async {
+                let _ = tokio::time::timeout(Duration::from_secs(5), send(&state, "Crash report", &format!("[panic] {msg}"), None)).await;
+            });
         }
     }));
 }

@@ -14,7 +14,7 @@ use windows::Win32::UI::Shell::{
     DefSubclassProc, ITaskbarList3, SetWindowSubclass, TaskbarList, THBF_ENABLED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, GetSystemMetrics, RegisterWindowMessageW, HICON, ICONINFO, SM_CXSMICON, WM_COMMAND,
+    CreateIconIndirect, DestroyIcon, GetSystemMetrics, RegisterWindowMessageW, HICON, ICONINFO, SM_CXSMICON, WM_COMMAND,
 };
 
 const SUBCLASS_ID: usize = 0x5245_4c59;
@@ -38,6 +38,17 @@ struct Bar {
     play: HICON,
     pause: HICON,
     next: HICON,
+}
+
+impl Drop for Bar {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyIcon(self.previous);
+            let _ = DestroyIcon(self.play);
+            let _ = DestroyIcon(self.pause);
+            let _ = DestroyIcon(self.next);
+        }
+    }
 }
 
 /// What the buttons show; kept so they can be rebuilt when Explorer restarts.

@@ -3250,7 +3250,6 @@ dependencies = [
  "minisign-verify",
  "miniz_oxide 0.8.9",
  "notify",
- "password-hash",
  "reqwest 0.12.28",
  "rusqlite",
  "rustypipe",
