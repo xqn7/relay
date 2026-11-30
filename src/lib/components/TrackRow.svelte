@@ -45,6 +45,7 @@
   const unmatched = $derived(track.via === "none");
   const unavailable = $derived(!offline.online && !offline.isAvailable(track));
   const downloaded = $derived(track.source !== "local" && offline.downloaded.has(track.id));
+  const cached = $derived(!downloaded && offline.cached.has(track.id));
   // Plays on YouTube or SoundCloud: how popular the song is, not how often you played it.
   const listens = $derived(track.listens ?? 0);
 
@@ -90,7 +91,8 @@
     <div class="title truncate">{track.title}</div>
     <div class="artist">
       <SourceBadge source={playsFrom(track)} />
-      {#if downloaded}<span class="saved" title={t("offline.downloaded")}><Icon name="download" size={12} /></span>{/if}
+      {#if downloaded}<span class="saved" title={t("offline.downloaded")}><Icon name="download" size={12} /></span>
+      {:else if cached}<span class="saved cached" title={t("storage.cachedSongs", { n: 1 })}><Icon name="database" size={12} /></span>{/if}
       {#if library.trims[track.id]}<span class="saved" title={t("trim.badge")}><Icon name="scissors" size={11} /></span>{/if}
       <span class="truncate">
         {#each track.artists as a, i (i)}{#if i > 0}{", "}{/if}<button class="link" tabindex="-1" onclick={(e) => artistClick(e, i)}>{a.name}</button>{/each}

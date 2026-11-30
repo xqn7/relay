@@ -28,7 +28,6 @@ const MAX_URL_REFRESHES: u32 = 3;
 const MAX_NETWORK_RETRIES: u32 = 5;
 const SERVE_WAIT: Duration = Duration::from_secs(30);
 const HLS_PARALLEL: usize = 6;
-const HLS_HEAD_PARALLEL: usize = 16;
 
 #[derive(Clone, Debug, Default)]
 pub struct Progress {
@@ -478,74 +477,47 @@ async fn download_hls(state: &Arc<AppState>, buf: &Buffer, playlist_url: &str) -
     if segments.is_empty() || segments.iter().any(|s| !s.starts_with("https://")) {
         return Err(AppError::new("bad_response", "HLS playlist has no usable segments"));
     }
-    // The player needs the total size before it can start; asking each segment's size is far
-    // quicker than downloading them all first.
-    if let Some(total) = hls_total_size(state, &segments).await {
-        buf.progress.send_modify(|p| p.total = Some(total));
-    }
+    // HLS has no single file size until its segments are joined; probing every segment first
+    // delayed playback. Publish the real total only once the concatenated file is complete.
+    buf.progress.send_modify(|p| {
+        p.written = 0;
+        p.total = None;
+    });
     let mut file = tokio::fs::File::create(buf.path()).await?;
+    let first_url = segments[0].clone();
+    let first_state = state.clone();
+    let mut first_segment = Some(tokio::spawn(async move { fetch_hls_segment(&first_state, &first_url).await }));
     let mut written = 0u64;
     // A few segments in flight at a time, written strictly in order.
-    for group in segments.chunks(HLS_PARALLEL) {
+    for (group_index, group) in segments.chunks(HLS_PARALLEL).enumerate() {
         let handles: Vec<_> = group
             .iter()
-            .map(|url| {
-                let (state, url) = (state.clone(), url.clone());
-                tokio::spawn(async move { fetch_hls_segment(&state, &url).await })
+            .enumerate()
+            .map(|(index, url)| {
+                if group_index == 0 && index == 0 {
+                    None
+                } else {
+                    let (state, url) = (state.clone(), url.clone());
+                    Some(tokio::spawn(async move { fetch_hls_segment(&state, &url).await }))
+                }
             })
             .collect();
-        for h in handles {
-            let bytes = h.await.map_err(|e| AppError::new("internal", e.to_string()))??;
+        for (index, handle) in handles.into_iter().enumerate() {
+            let result = if group_index == 0 && index == 0 {
+                first_segment.take().expect("first HLS segment task exists").await
+            } else {
+                handle.expect("HLS segment task exists").await
+            };
+            let bytes = result.map_err(|e| AppError::new("internal", e.to_string()))??;
             file.write_all(&bytes).await?;
             written += bytes.len() as u64;
             buf.progress.send_modify(|p| p.written = written);
         }
     }
     file.flush().await?;
-    if buf.progress.borrow().total.is_some_and(|t| t != written) {
-        // A segment's real size differed from what HEAD said; trust what we actually got.
-        buf.progress.send_modify(|p| p.total = Some(written));
-    }
+    // The concatenated file has no single upstream length; publish the actual size at EOF.
+    buf.progress.send_modify(|p| p.total = Some(written));
     Ok(())
-}
-
-/// Sum of all segment sizes, or None if any size is unknown. Asks for one byte of each segment
-/// and reads the total from Content-Range, because SoundCloud's CDN answers HEAD with length 0.
-async fn hls_total_size(state: &Arc<AppState>, segments: &[String]) -> Option<u64> {
-    let mut total = 0u64;
-    for group in segments.chunks(HLS_HEAD_PARALLEL) {
-        let handles: Vec<_> = group
-            .iter()
-            .map(|url| {
-                let (state, url) = (state.clone(), url.clone());
-                tokio::spawn(async move {
-                    for attempt in 0..=MAX_NETWORK_RETRIES {
-                        let result = async {
-                            let resp = state.http.client.get(&url).header(header::RANGE, "bytes=0-0").send().await.ok()?;
-                            let size = match resp.status().as_u16() {
-                                206 => parse_total(resp.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok())),
-                                200 => resp.content_length(),
-                                _ => None,
-                            };
-                            size.filter(|s| *s > 0)
-                        }.await;
-                        if result.is_some() || attempt == MAX_NETWORK_RETRIES {
-                            return result;
-                        }
-                        tokio::time::sleep(Duration::from_millis(250 * (attempt as u64 + 1))).await;
-                    }
-                    None
-                })
-            })
-            .collect();
-        for h in handles {
-            match h.await.ok().flatten() {
-                Some(size) => total = total.saturating_add(size),
-                None => return None,
-            }
-        }
-    }
-    Some(total)
 }
 
 fn parse_range(value: Option<&str>) -> (u64, Option<u64>) {
@@ -571,6 +543,7 @@ pub async fn serve(state: Arc<AppState>, req: Request<Vec<u8>>) -> Response<Vec<
     let Some(buf) = state.streams.get(&id) else { return plain(StatusCode::NOT_FOUND, "no stream") };
     buf.touch();
     let (start, req_end) = parse_range(req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()));
+    let ready_at = ready_at(start, req_end);
 
     let mut rx = buf.progress.subscribe();
     let wait = async {
@@ -580,8 +553,8 @@ pub async fn serve(state: Arc<AppState>, req: Request<Vec<u8>>) -> Response<Vec<
                 return p;
             }
             let ready = match p.total {
-                Some(total) => p.done || p.written >= total.min(start + 64 * 1024) || start >= total,
-                None => p.done,
+                Some(total) => p.done || p.written >= total.min(ready_at) || start >= total,
+                None => p.done || p.failed.is_some() || p.written >= ready_at,
             };
             if ready {
                 return p;
@@ -597,17 +570,17 @@ pub async fn serve(state: Arc<AppState>, req: Request<Vec<u8>>) -> Response<Vec<
     if p.failed.is_some() && p.written <= start {
         return plain(StatusCode::BAD_GATEWAY, "stream failed");
     }
-    let total = p.total.unwrap_or(p.written);
-    if start >= total {
-        return Response::builder()
-            .status(StatusCode::RANGE_NOT_SATISFIABLE)
-            .header(header::CONTENT_RANGE, format!("bytes */{total}"))
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .body(Vec::new())
-            .expect("valid response");
-    }
-    let available_end = p.written.saturating_sub(1);
-    let end = req_end.unwrap_or(u64::MAX).min(start + SERVE_MAX - 1).min(available_end).min(total - 1);
+    let total = p.total;
+    let Some((start, end)) = available_range(start, req_end, p.written, total) else {
+        return if let Some(total) = total {
+            range_not_satisfiable(total)
+        } else if p.done {
+            range_not_satisfiable(p.written)
+        } else {
+            plain(StatusCode::BAD_GATEWAY, "stream has no available bytes")
+        };
+    };
+    let total_label = total.map_or_else(|| "*".to_string(), |n| n.to_string());
     let path = buf.path.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let read = read_range(&path, start, end);
     match read {
@@ -615,7 +588,7 @@ pub async fn serve(state: Arc<AppState>, req: Request<Vec<u8>>) -> Response<Vec<
             .status(StatusCode::PARTIAL_CONTENT)
             .header(header::CONTENT_TYPE, buf.mime.as_str())
             .header(header::ACCEPT_RANGES, "bytes")
-            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
+            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total_label}"))
             .header(header::CONTENT_LENGTH, body.len())
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(header::CACHE_CONTROL, "no-store")
@@ -623,6 +596,29 @@ pub async fn serve(state: Arc<AppState>, req: Request<Vec<u8>>) -> Response<Vec<
             .expect("valid response"),
         Err(e) => plain(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
+}
+
+fn ready_at(start: u64, requested_end: Option<u64>) -> u64 {
+    let chunk_end = start.saturating_add(64 * 1024);
+    requested_end.map_or(chunk_end, |end| end.saturating_add(1).max(start.saturating_add(1))).min(chunk_end)
+}
+
+fn available_range(start: u64, requested_end: Option<u64>, written: u64, total: Option<u64>) -> Option<(u64, u64)> {
+    if total.is_some_and(|n| start >= n) || (total.is_none() && start >= written) {
+        return None;
+    }
+    let available_end = total.map_or(written.saturating_sub(1), |n| written.saturating_sub(1).min(n.saturating_sub(1)));
+    let end = requested_end.unwrap_or(u64::MAX).min(start.saturating_add(SERVE_MAX - 1)).min(available_end);
+    (end >= start).then_some((start, end))
+}
+
+fn range_not_satisfiable(total: u64) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::RANGE_NOT_SATISFIABLE)
+        .header(header::CONTENT_RANGE, format!("bytes */{total}"))
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(Vec::new())
+        .expect("valid response")
 }
 
 fn read_range(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
@@ -660,6 +656,18 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=0-")), (0, None));
         assert_eq!(parse_range(Some("bytes=100-199")), (100, Some(199)));
         assert_eq!(parse_range(None), (0, None));
+    }
+
+    #[test]
+    fn serves_available_bytes_before_the_final_stream_size_is_known() {
+        assert_eq!(ready_at(0, Some(0)), 1);
+        assert_eq!(ready_at(0, Some(1023)), 1024);
+        assert_eq!(ready_at(0, Some(128 * 1024)), 64 * 1024);
+        assert_eq!(available_range(0, None, 1024, None), Some((0, 1023)));
+        assert_eq!(available_range(500, Some(900), 1024, None), Some((500, 900)));
+        assert_eq!(available_range(1024, None, 1024, None), None);
+        assert_eq!(available_range(900, None, 1024, Some(1000)), Some((900, 999)));
+        assert_eq!(available_range(1000, None, 1024, Some(1000)), None);
     }
 
     #[test]
