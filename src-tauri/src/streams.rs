@@ -302,13 +302,10 @@ async fn download(state: Arc<AppState>, requested_id: String, buf: Arc<Buffer>, 
         // Hand the finished file to the cache (or downloads) before "done" is announced, so a
         // download waiting for this song finds it already stored.
         Ok(()) if buf.progress.borrow().written > 0 => {
-            // The path stays locked while the file moves, so `serve` never reads the old place.
-            // The player asks for a song's last bytes right as its download ends (fragmented
-            // MP4 keeps an index there), which is exactly when the move happens.
-            let mut path = buf.path.lock().unwrap_or_else(|p| p.into_inner());
+            let path = buf.path();
             match crate::storage::keep(&state, &requested_id, &path, &buf.played, buf.stand_in, &buf.mime, buf.loudness_db) {
                 Ok(kept) => {
-                    *path = kept;
+                    *buf.path.lock().unwrap_or_else(|p| p.into_inner()) = kept;
                     buf.owned.store(false, Ordering::SeqCst);
                 }
                 Err(e) => eprintln!("keeping {} failed: {e}", buf.played.id),
@@ -331,6 +328,11 @@ async fn download(state: Arc<AppState>, requested_id: String, buf: Arc<Buffer>, 
 
 fn parse_total(content_range: Option<&str>) -> Option<u64> {
     content_range?.rsplit('/').next()?.parse().ok()
+}
+
+fn completed_size_from_416(written: u64, content_range: Option<&str>) -> Option<u64> {
+    let total = content_range?.strip_prefix("bytes */")?.parse::<u64>().ok()?;
+    (written == total).then_some(total)
 }
 
 async fn download_direct(state: &Arc<AppState>, buf: &Buffer, mut r: Resolution, quality: Quality) -> AppResult<()> {
@@ -358,10 +360,12 @@ async fn download_direct(state: &Arc<AppState>, buf: &Buffer, mut r: Resolution,
         };
         match resp.status().as_u16() {
             206 => {
+                retries = 0;
                 let total = parse_total(resp.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()));
                 buf.progress.send_modify(|p| p.total = p.total.or(total));
             }
             200 => {
+                retries = 0;
                 // Server ignored Range and sends the whole file: start over from byte 0.
                 file.set_len(0).await?;
                 file.seek(SeekFrom::Start(0)).await?;
@@ -372,7 +376,14 @@ async fn download_direct(state: &Arc<AppState>, buf: &Buffer, mut r: Resolution,
                     p.total = len;
                 });
             }
-            416 => break,
+            416 => {
+                let total = completed_size_from_416(written, resp.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()));
+                let Some(total) = total else {
+                    return Err(AppError::new("bad_response", "stream range rejected before the downloaded size was verified"));
+                };
+                buf.progress.send_modify(|p| p.total = Some(total));
+                break;
+            }
             401 | 403 | 410 if refreshes < MAX_URL_REFRESHES => {
                 // The signed URL died early; resolve the same song again and resume where we were.
                 refreshes += 1;
@@ -386,6 +397,7 @@ async fn download_direct(state: &Arc<AppState>, buf: &Buffer, mut r: Resolution,
         loop {
             match resp.chunk().await {
                 Ok(Some(bytes)) => {
+                    retries = 0;
                     file.write_all(&bytes).await?;
                     written += bytes.len() as u64;
                     buf.progress.send_modify(|p| p.written = written);
@@ -399,8 +411,8 @@ async fn download_direct(state: &Arc<AppState>, buf: &Buffer, mut r: Resolution,
                 Err(e) => return Err(e.into()),
             }
         }
-        if buf.progress.borrow().total.is_none() {
-            // No length known and the body ended: that was the whole file.
+        if buf.progress.borrow().total.is_none() && written <= end {
+            // No length known and the chunk finished before filling the requested range: EOF reached.
             break;
         }
     }
@@ -426,6 +438,40 @@ pub fn hls_segments(playlist: &str, base_url: &str) -> Vec<String> {
     out
 }
 
+async fn fetch_hls_segment(state: &Arc<AppState>, url: &str) -> AppResult<Vec<u8>> {
+    let mut last_error = None;
+    for attempt in 0..=MAX_NETWORK_RETRIES {
+        let result = async {
+            let mut response = state.http.client.get(url).send().await?;
+            crate::http::check_status(&response)?;
+            if response.content_length().is_some_and(|len| len > 32 * 1024 * 1024) {
+                return Err(AppError::new("bad_response", "HLS segment too large"));
+            }
+            let mut bytes = Vec::with_capacity(response.content_length().unwrap_or(0).min(32 * 1024 * 1024) as usize);
+            while let Some(chunk) = response.chunk().await? {
+                if bytes.len().saturating_add(chunk.len()) > 32 * 1024 * 1024 {
+                    return Err(AppError::new("bad_response", "HLS segment too large"));
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            if bytes.is_empty() {
+                return Err(AppError::new("bad_response", "empty HLS segment"));
+            }
+            Ok(bytes)
+        }
+        .await;
+        match result {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) if attempt < MAX_NETWORK_RETRIES && matches!(error.code, "offline" | "network" | "timeout" | "service_error") => {
+                last_error = Some(error);
+                tokio::time::sleep(Duration::from_millis(300 * (attempt as u64 + 1))).await;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| AppError::new("network", "HLS segment download failed")))
+}
+
 async fn download_hls(state: &Arc<AppState>, buf: &Buffer, playlist_url: &str) -> AppResult<()> {
     let playlist = state.http.get_text(playlist_url).await?;
     let segments = hls_segments(&playlist, playlist_url);
@@ -445,11 +491,7 @@ async fn download_hls(state: &Arc<AppState>, buf: &Buffer, playlist_url: &str) -
             .iter()
             .map(|url| {
                 let (state, url) = (state.clone(), url.clone());
-                tokio::spawn(async move {
-                    let resp = state.http.client.get(&url).send().await?;
-                    crate::http::check_status(&resp)?;
-                    Ok::<_, AppError>(resp.bytes().await?)
-                })
+                tokio::spawn(async move { fetch_hls_segment(&state, &url).await })
             })
             .collect();
         for h in handles {
@@ -477,18 +519,30 @@ async fn hls_total_size(state: &Arc<AppState>, segments: &[String]) -> Option<u6
             .map(|url| {
                 let (state, url) = (state.clone(), url.clone());
                 tokio::spawn(async move {
-                    let resp = state.http.client.get(&url).header(header::RANGE, "bytes=0-0").send().await.ok()?;
-                    let size = match resp.status().as_u16() {
-                        206 => parse_total(resp.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok())),
-                        200 => resp.content_length(),
-                        _ => None,
-                    };
-                    size.filter(|s| *s > 0)
+                    for attempt in 0..=MAX_NETWORK_RETRIES {
+                        let result = async {
+                            let resp = state.http.client.get(&url).header(header::RANGE, "bytes=0-0").send().await.ok()?;
+                            let size = match resp.status().as_u16() {
+                                206 => parse_total(resp.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok())),
+                                200 => resp.content_length(),
+                                _ => None,
+                            };
+                            size.filter(|s| *s > 0)
+                        }.await;
+                        if result.is_some() || attempt == MAX_NETWORK_RETRIES {
+                            return result;
+                        }
+                        tokio::time::sleep(Duration::from_millis(250 * (attempt as u64 + 1))).await;
+                    }
+                    None
                 })
             })
             .collect();
         for h in handles {
-            total += h.await.ok().flatten()?;
+            match h.await.ok().flatten() {
+                Some(size) => total = total.saturating_add(size),
+                None => return None,
+            }
         }
     }
     Some(total)
@@ -554,11 +608,8 @@ pub async fn serve(state: Arc<AppState>, req: Request<Vec<u8>>) -> Response<Vec<
     }
     let available_end = p.written.saturating_sub(1);
     let end = req_end.unwrap_or(u64::MAX).min(start + SERVE_MAX - 1).min(available_end).min(total - 1);
-    // Read under the path lock: a finished download moves its file into the cache under it.
-    let read = {
-        let path = buf.path.lock().unwrap_or_else(|p| p.into_inner());
-        read_range(&path, start, end)
-    };
+    let path = buf.path.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let read = read_range(&path, start, end);
     match read {
         Ok(body) => Response::builder()
             .status(StatusCode::PARTIAL_CONTENT)
@@ -615,6 +666,14 @@ mod tests {
     fn parses_content_range_total() {
         assert_eq!(parse_total(Some("bytes 0-99/5000")), Some(5000));
         assert_eq!(parse_total(Some("bytes 0-99/*")), None);
+    }
+
+    #[test]
+    fn a_416_only_finishes_a_stream_when_the_exact_size_is_known() {
+        assert_eq!(completed_size_from_416(5000, Some("bytes */5000")), Some(5000));
+        assert_eq!(completed_size_from_416(4999, Some("bytes */5000")), None);
+        assert_eq!(completed_size_from_416(5000, None), None);
+        assert_eq!(completed_size_from_416(5000, Some("bytes 0-99/5000")), None);
     }
 
     #[test]

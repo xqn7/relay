@@ -35,7 +35,7 @@ pub struct Covers {
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
+    crate::util::lock(m)
 }
 
 impl Covers {
@@ -121,7 +121,8 @@ pub fn hd_variant(url: &str) -> Option<String> {
 }
 
 fn art_file(state: &AppState, url: &str) -> PathBuf {
-    let key: String = Sha256::digest(url.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    let digest = Sha256::digest(url.as_bytes());
+    let key = crate::util::hex_lower(&digest[..16]);
     state.storage.art_dir.join(key)
 }
 
@@ -144,12 +145,16 @@ async fn fetch(state: &AppState, url: &str) -> AppResult<(Arc<Vec<u8>>, String)>
     if resp.content_length().is_some_and(|l| l as usize > MAX_BYTES) {
         return Err(AppError::new("bad_response", "cover too large"));
     }
-    let bytes = resp.bytes().await?;
-    let mime = sniff(&bytes).ok_or_else(|| AppError::new("bad_response", "not an image"))?;
-    if bytes.len() > MAX_BYTES {
-        return Err(AppError::new("bad_response", "cover too large"));
+    let mut response = resp;
+    let mut body = Vec::with_capacity(response.content_length().unwrap_or(0).min(MAX_BYTES as u64) as usize);
+    while let Some(chunk) = response.chunk().await? {
+        if body.len().saturating_add(chunk.len()) > MAX_BYTES {
+            return Err(AppError::new("bad_response", "cover too large"));
+        }
+        body.extend_from_slice(&chunk);
     }
-    let bytes = Arc::new(bytes.to_vec());
+    let mime = sniff(&body).ok_or_else(|| AppError::new("bad_response", "not an image"))?;
+    let bytes = Arc::new(body);
     // The disk copy is a cache; failing to write it only costs a download next time.
     let _ = tokio::fs::write(&file, bytes.as_slice()).await;
     state.covers.put(url.to_string(), bytes.clone(), mime.to_string());
@@ -311,6 +316,10 @@ pub async fn prepare_drag(state: &AppState, url: &str, name: &str) -> AppResult<
     tokio::fs::create_dir_all(&dir).await?;
     let path = dir.join(file_name(name, &mime));
     tokio::fs::write(&path, bytes.as_slice()).await?;
+    let old = { lock(&state.covers.drag_file).take() };
+    if let Some(old) = old {
+        let _ = tokio::fs::remove_file(old).await;
+    }
     *lock(&state.covers.drag_file) = Some(path);
     Ok(())
 }
@@ -335,7 +344,7 @@ mod drag {
     use windows::core::{implement, HSTRING, BOOL, HRESULT};
     use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, S_OK};
     use windows::Win32::System::Com::IDataObject;
-    use windows::Win32::System::Ole::{DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, DROPEFFECT, DROPEFFECT_COPY};
+    use windows::Win32::System::Ole::{DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, OleUninitialize, DROPEFFECT, DROPEFFECT_COPY};
     use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{ILFree, IShellFolder, SHBindToParent, SHParseDisplayName};
@@ -362,10 +371,17 @@ mod drag {
     /// (desktop, Explorer, other apps) accepts it as a copy.
     pub fn drag_file(hwnd: isize, path: &Path) -> windows::core::Result<()> {
         unsafe {
-            // Already initialized by the window on this thread; this only makes sure.
-            let _ = OleInitialize(None);
+            // OleInitialize can return S_FALSE when already initialized; both S_OK and
+            // S_FALSE require a matching OleUninitialize on this thread.
+            if let Err(error) = OleInitialize(None) {
+                return Err(error);
+            }
             let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-            SHParseDisplayName(&HSTRING::from(path.as_os_str()), None, &mut pidl, 0, None)?;
+            let parse = SHParseDisplayName(&HSTRING::from(path.as_os_str()), None, &mut pidl, 0, None);
+            if let Err(error) = parse {
+                OleUninitialize();
+                return Err(error);
+            }
             let result = (|| {
                 let mut child: *mut ITEMIDLIST = std::ptr::null_mut();
                 let folder: IShellFolder = SHBindToParent(pidl, Some(&mut child))?;
@@ -375,6 +391,7 @@ mod drag {
                 DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect).ok()
             })();
             ILFree(Some(pidl));
+            OleUninitialize();
             result
         }
     }

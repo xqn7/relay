@@ -203,17 +203,7 @@ fn require_folder(c: &Connection, account: &str, id: &str) -> AppResult<Option<S
 
 /// Runs `f` inside one transaction, so a failure halfway never leaves a half-changed list.
 fn tx<T>(db: &Db, f: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
-    let mut result = None;
-    db.with(|c| {
-        c.execute_batch("BEGIN IMMEDIATE")?;
-        result = Some(f(c));
-        if matches!(result, Some(Ok(_))) {
-            c.execute_batch("COMMIT")
-        } else {
-            c.execute_batch("ROLLBACK")
-        }
-    })?;
-    result.expect("closure ran")
+    db.transaction(f)
 }
 
 pub fn create_playlist(db: &Db, account: &str, name: &str, folder: Option<&str>) -> AppResult<String> {
@@ -469,30 +459,70 @@ pub fn count_play(db: &Db, account: &str, playlist: &str) -> AppResult<()> {
 /// Combines two playlists. Songs in both are added once. `into` is an existing playlist
 /// that receives the other's songs; otherwise a new playlist named `new_name` is made.
 pub fn merge(db: &Db, account: &str, a: &str, b: &str, into: Option<&str>, new_name: Option<&str>) -> AppResult<String> {
-    let ta = playlist_detail(db, account, a)?.items.into_iter().map(|i| i.track).collect::<Vec<_>>();
-    let tb = playlist_detail(db, account, b)?.items.into_iter().map(|i| i.track).collect::<Vec<_>>();
-    let target = match (into, new_name) {
-        (Some(t), _) if t == a || t == b => t.to_string(),
-        (None, Some(name)) => create_playlist(db, account, name, None)?,
-        _ => return Err(AppError::new("invalid_input", "merge needs a target")),
+    if a == b {
+        return Err(AppError::new("invalid_input", "choose two different playlists"));
+    }
+    let clean_new_name = if into.is_none() {
+        Some(clean_name(new_name.ok_or_else(|| AppError::new("invalid_input", "merge needs a target"))?)?)
+    } else {
+        None
     };
-    // A song imported from two services is one song: compare what each track plays as.
-    let mut seen = HashSet::new();
-    let existing = if target == a { ta.clone() } else if target == b { tb.clone() } else { Vec::new() };
-    let all: Vec<Track> = db.with(|c| {
-        for t in &existing {
-            seen.insert(plays_as(c, t)?);
+    let target = into.map(str::to_string).unwrap_or_else(crate::util::uuid_v4);
+    tx(db, |c| {
+        require_playlist(c, account, a)?;
+        require_playlist(c, account, b)?;
+        if into.is_some() {
+            require_playlist(c, account, &target)?;
+        } else {
+            let now = now_secs();
+            let pos: i64 = c.query_row("SELECT COALESCE(MAX(position),0)+1 FROM playlists WHERE account_id=?1", [account], |r| r.get(0))?;
+            c.execute(
+                "INSERT INTO playlists(id,account_id,name,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",
+                params![target, account, clean_new_name.as_deref().unwrap_or("Merged playlist"), pos, now],
+            )?;
         }
-        let mut fresh = Vec::new();
-        for t in ta.into_iter().chain(tb) {
-            if seen.insert(plays_as(c, &t)?) {
-                fresh.push(t);
+
+        let tracks_for = |playlist: &str| -> rusqlite::Result<Vec<Track>> {
+            let mut stmt = c.prepare(
+                "SELECT t.data FROM playlist_items i JOIN tracks t ON t.id=i.track_id WHERE i.playlist_id=?1 ORDER BY i.position",
+            )?;
+            let rows = stmt.query_map([playlist], |row| row.get::<_, String>(0))?;
+            let mut tracks = Vec::new();
+            for row in rows {
+                let data = row?;
+                let track = track_from(&data).ok_or_else(|| rusqlite::Error::InvalidQuery)?;
+                tracks.push(track);
             }
+            Ok(tracks)
+        };
+        let ta = tracks_for(a)?;
+        let tb = tracks_for(b)?;
+        let existing = tracks_for(&target)?;
+
+        // Resolve imported aliases and append all unique songs while the same transaction
+        // protects playlist ownership, target creation, matches and item insertion.
+        let mut seen = HashSet::new();
+        let mut order = item_order(c, &target)?;
+        for track in existing {
+            seen.insert(plays_as(c, &track)?);
         }
-        Ok(fresh)
-    })?;
-    add_tracks(db, account, &target, &all)?;
-    Ok(target)
+        let mut position = order.len() as i64;
+        for track in ta.into_iter().chain(tb) {
+            if !seen.insert(plays_as(c, &track)?) {
+                continue;
+            }
+            crate::db::upsert_track_conn(c, &track)?;
+            let item = uuid_v4();
+            c.execute(
+                "INSERT INTO playlist_items(id,playlist_id,track_id,position,added_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",
+                params![item, target, track.id, position, now_secs()],
+            )?;
+            order.push(item);
+            position += 1;
+        }
+        renumber(c, &target, &order)?;
+        Ok(target.clone())
+    })
 }
 
 /// The song a track actually plays: an imported song counts as its saved match.

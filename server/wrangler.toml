@@ -7,6 +7,9 @@ compatibility_date = "2026-11-01"
 account_id = "c825c54309279f3f2feda672cdd00b37"
 workers_dev = true
 
+[triggers]
+crons = ["0 */6 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "relay"

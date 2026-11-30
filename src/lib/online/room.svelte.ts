@@ -42,6 +42,37 @@ interface IncomingState {
 
 export type RoomMessage = Welcome | Members | IncomingState;
 
+function isRoomState(value: unknown): value is RoomState {
+  if (!value || typeof value !== "object") return false;
+  const state = value as Partial<RoomState>;
+  const track = state.track;
+  return (
+    !!track &&
+    typeof track === "object" &&
+    typeof track.id === "string" &&
+    track.id.length > 0 &&
+    track.id.length <= 100 &&
+    typeof track.source === "string" &&
+    track.source.length <= 20 &&
+    typeof track.sourceId === "string" &&
+    track.sourceId.length <= 120 &&
+    typeof track.title === "string" &&
+    track.title.length <= 300 &&
+    typeof track.artist === "string" &&
+    track.artist.length <= 300 &&
+    (typeof track.cover === "string" ? track.cover.length <= 800 && /^https?:\/\//.test(track.cover) : track.cover === null) &&
+    (typeof track.durationMs === "number"
+      ? Number.isFinite(track.durationMs) && track.durationMs >= 0 && track.durationMs <= 24 * 60 * 60 * 1000
+      : track.durationMs === null) &&
+    Number.isFinite(state.positionMs) &&
+    (state.positionMs as number) >= 0 &&
+    (state.positionMs as number) <= 24 * 60 * 60 * 1000 &&
+    typeof state.playing === "boolean" &&
+    Number.isFinite(state.at) &&
+    typeof state.by === "string"
+  );
+}
+
 /** Reads a message from the room. Anything unexpected is ignored. */
 export function parseRoomMessage(raw: string): RoomMessage | null {
   let message: unknown;
@@ -51,9 +82,19 @@ export function parseRoomMessage(raw: string): RoomMessage | null {
     return null;
   }
   if (!message || typeof message !== "object") return null;
-  const type = (message as { type?: unknown }).type;
-  if (type !== "welcome" && type !== "members" && type !== "state") return null;
-  return message as RoomMessage;
+  const value = message as { type?: unknown; state?: unknown; members?: unknown };
+  if (value.type === "members") {
+    return Array.isArray(value.members) && value.members.every((member) => typeof member === "string")
+      ? { type: "members", members: value.members }
+      : null;
+  }
+  if (value.type === "state") return isRoomState(value.state) ? { type: "state", state: value.state } : null;
+  if (value.type === "welcome") {
+    if (!Array.isArray(value.members) || !value.members.every((member) => typeof member === "string")) return null;
+    if (value.state !== null && !isRoomState(value.state)) return null;
+    return { type: "welcome", state: value.state, members: value.members };
+  }
+  return null;
 }
 
 /** How long a state that came from the room isn't sent back. */
@@ -68,6 +109,7 @@ export class RoomClient {
   /** Set by the app: sends what this Relay plays to the room. */
   sendState: (() => void) | null = null;
   private socket: WebSocket | null = null;
+  private connectionRevision = 0;
   /** Until this moment, changes are not sent back to the room. */
   private echoUntil = 0;
   /** Whether this connection starts the room's song (the one who opened it). */
@@ -75,20 +117,25 @@ export class RoomClient {
 
   /** Opens a new room and joins it. */
   async host(): Promise<string> {
+    this.leave(false);
+    const revision = this.connectionRevision;
     const code = await api.onlineRoomCreate();
-    await this.join(code, true);
+    if (revision === this.connectionRevision) await this.join(code, true);
     return code;
   }
 
   /** Joins a room by its code. */
   async join(code: string, host = false): Promise<void> {
     this.leave(false);
+    const revision = this.connectionRevision;
     const url = await api.onlineRoomSocket(code);
+    if (revision !== this.connectionRevision) return;
     this.code = code;
     this.seeds = host;
     const socket = new WebSocket(url);
     this.socket = socket;
     socket.onopen = () => {
+      if (this.socket !== socket) return;
       this.connected = true;
       // The one who opened the room sets the song: a guest follows what the room plays.
       if (this.seeds) {
@@ -97,18 +144,21 @@ export class RoomClient {
       }
     };
     socket.onclose = () => {
-      this.connected = false;
+      if (this.socket === socket) this.connected = false;
     };
     socket.onerror = () => {
-      this.connected = false;
+      if (this.socket === socket) this.connected = false;
     };
-    socket.onmessage = (event) => this.receive(String(event.data));
+    socket.onmessage = (event) => {
+      if (this.socket === socket) this.receive(String(event.data));
+    };
     // So friends see which room this account is in.
     api.onlineRoomSet(code).catch(() => {});
   }
 
   /** Leaves the room. */
   leave(tellServer = true): void {
+    this.connectionRevision += 1;
     this.socket?.close();
     this.socket = null;
     this.code = null;

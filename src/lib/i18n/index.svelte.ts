@@ -52,6 +52,16 @@ function initialLang(): Lang {
 let current = $state<Lang>("en");
 let dict = $state.raw<Dictionary>(en);
 let loading = 0;
+let storageUnavailable = false;
+
+function saveLanguage(lang: Lang): void {
+  if (storageUnavailable) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, lang);
+  } catch {
+    storageUnavailable = true;
+  }
+}
 
 /** Switches once the language's texts are there; a later choice wins over an earlier one. */
 async function use(lang: Lang): Promise<void> {
@@ -71,7 +81,7 @@ export const i18n = {
     return current;
   },
   set lang(value: Lang) {
-    localStorage.setItem(STORAGE_KEY, value);
+    saveLanguage(value);
     use(value).catch((e) => console.error("language failed to load", e));
   },
 };

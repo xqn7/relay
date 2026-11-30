@@ -21,11 +21,11 @@ function check(name, ok, detail = "") {
   }
 }
 
-async function call(path, { method = "GET", body, token } = {}) {
+async function call(path, { method = "GET", body, token, rawBody, headers = {} } = {}) {
   const r = await fetch(BASE + path, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+    headers: { ...(body !== undefined || rawBody !== undefined ? { "content-type": "application/json" } : {}), ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: rawBody ?? (body !== undefined ? JSON.stringify(body) : undefined),
   });
   let value = null;
   try {
@@ -133,6 +133,24 @@ console.log("\nthe library (an encrypted blob the server can't read)");
   check("the same bytes come back", Buffer.compare(back, blob) === 0);
   const empty = await fetch(`${BASE}/v1/sync`, { headers: { authorization: `Bearer ${token}-wrong` } });
   check("a wrong token gets nothing", empty.status === 401);
+}
+
+console.log("\nrequest limits");
+{
+  const oversizedJson = await call("/v1/account/register", {
+    method: "POST",
+    rawBody: `{"username":"${"x".repeat(140 * 1024)}"}`,
+  });
+  check("oversized JSON bodies are rejected", oversizedJson.status === 413, JSON.stringify(oversizedJson.value));
+
+  const token = await register(`limit${Date.now().toString(36)}`);
+  const oversizedSync = await call("/v1/sync", {
+    method: "PUT",
+    token,
+    rawBody: "x".repeat(10 * 1024 * 1024 + 1),
+    headers: { "content-type": "application/octet-stream" },
+  });
+  check("oversized sync bodies are rejected", oversizedSync.status === 413, JSON.stringify(oversizedSync.value));
 }
 
 console.log("\nshort links");

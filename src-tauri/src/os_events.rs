@@ -33,6 +33,7 @@ const RECHECK_MS: u32 = 3000;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static THREAD: AtomicU32 = AtomicU32::new(0);
+static GAME_MODE: AtomicBool = AtomicBool::new(false);
 static SHORTCUT_OK: AtomicBool = AtomicBool::new(true);
 
 thread_local! {
@@ -83,6 +84,8 @@ fn key_code(key: &str) -> Option<u32> {
 }
 
 pub fn start(app: AppHandle, shortcut: Option<Shortcut>) {
+    let enabled = app.state::<Arc<AppState>>().db.pref::<bool>("gameMode").unwrap_or(false);
+    GAME_MODE.store(enabled, Ordering::SeqCst);
     let _ = APP.set(app);
     let spawned = std::thread::Builder::new().name("os-events".into()).spawn(move || run(shortcut));
     if let Err(e) = spawned {
@@ -177,11 +180,15 @@ unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i3
     });
 }
 
+pub fn set_game_mode(enabled: bool) {
+    GAME_MODE.store(enabled, Ordering::SeqCst);
+    recheck_game();
+}
+
 fn check_game() {
     let Some(app) = APP.get() else { return };
-    let state = app.state::<Arc<AppState>>();
-    let active = state.db.pref::<bool>("gameMode").unwrap_or(false) && fullscreen_app_in_front();
-    crate::desktop::set_game(state.inner(), active);
+    let active = GAME_MODE.load(Ordering::SeqCst) && fullscreen_app_in_front();
+    crate::desktop::set_game(&app.state::<Arc<AppState>>(), active);
 }
 
 /// A game or other fullscreen app (not Relay itself) is in front.

@@ -52,7 +52,7 @@ struct AddProgress {
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
+    crate::util::lock(m)
 }
 
 fn ext_of(p: &Path) -> String {
@@ -83,7 +83,7 @@ pub fn mime_for(p: &Path) -> &'static str {
 /// spots across restarts and PCs.
 pub fn id_for(relative: &str) -> String {
     let digest = Sha256::digest(relative.replace('\\', "/").to_lowercase().as_bytes());
-    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    crate::util::hex_lower(&digest[..8])
 }
 
 /// "Artist - Title.mp3" → (Some("Artist"), "Title"); otherwise the whole name is the title.
@@ -154,7 +154,7 @@ impl LocalMusic {
     }
 
     pub fn art_path(&self, file: &str) -> Option<PathBuf> {
-        let ok = file.len() < 40 && file.ends_with(".jpg") && file.trim_end_matches(".jpg").chars().all(|c| c.is_ascii_hexdigit());
+        let ok = file.len() < 40 && file.strip_suffix(".jpg").is_some_and(|stem| !stem.is_empty() && stem.chars().all(|c| c.is_ascii_hexdigit()));
         ok.then(|| self.art_dir.join(file))
     }
 }
@@ -256,7 +256,7 @@ fn scan_files(state: &AppState, folder: &Path, mut known: HashMap<String, Known>
         let Ok(meta) = std::fs::metadata(&path) else { continue };
         let (size, mtime) = (meta.len() as i64, mtime_of(&meta));
         if let Some(k) = known.remove(&key) {
-            if k.trashed || (k.size == size && k.mtime == mtime) {
+            if k.size == size && k.mtime == mtime {
                 continue;
             }
         }

@@ -22,8 +22,12 @@ $root = Split-Path $PSScriptRoot -Parent
 $repo = "xqn7/relay"
 $keyFile = Join-Path $env:USERPROFILE ".relay-keys\relay-updater.key"
 
+$notesPath = ""
+
 function Fail($message) {
   Write-Host $message -ForegroundColor Yellow
+  if (Test-Path Env:CARGO_TARGET_DIR) { Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue }
+  if ($notesPath -and (Test-Path $notesPath)) { Remove-Item $notesPath -ErrorAction SilentlyContinue }
   exit 1
 }
 
@@ -112,7 +116,10 @@ Write-Host "`nBuilt $($setup.Name) ($size MB), its signature and latest.json in 
 
 git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
 git diff --cached --quiet
-if ($LASTEXITCODE -ne 0) { git commit -m "Release $Version" | Out-Null }
+if ($LASTEXITCODE -ne 0) {
+  git commit -m "Release $Version" | Out-Null
+  if ($LASTEXITCODE -ne 0) { Fail "git commit failed." }
+}
 
 if (-not $Publish) {
   Write-Host "Not published. Run again with -Publish (or upload the three files by hand) to release it."

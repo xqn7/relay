@@ -16,6 +16,7 @@ const LOCK_AFTER = 8;
 const LOCK_MS = 10 * 60 * 1000;
 const MAX_SYNC_BYTES = 10 * 1024 * 1024;
 const MAX_LINK_BYTES = 64 * 1024;
+const MAX_JSON_BODY_BYTES = 128 * 1024;
 const TICKET_MS = 60 * 1000;
 /** A song counts as "listening now" until it would have ended, plus this. */
 const NOW_GRACE_MS = 60 * 1000;
@@ -25,6 +26,10 @@ const LINK_LIFE_MS = 30 * 24 * 3600 * 1000;
 const LIMIT_LINKS = { count: 30, windowMs: 3600 * 1000 };
 const LIMIT_PING = { count: 4, windowMs: 24 * 3600 * 1000 };
 const LIMIT_AVAILABLE = { count: 60, windowMs: 60 * 1000 };
+const LIMIT_AUTH = { count: 20, windowMs: 15 * 60 * 1000 };
+const LIMIT_ADMIN = { count: 10, windowMs: 5 * 60 * 1000 };
+const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const CLEANUP_KEY = "maintenance.last_cleanup";
 
 export default {
   async fetch(request, env) {
@@ -35,6 +40,9 @@ export default {
       console.error(e);
       return json({ error: "internal" }, 500);
     }
+  },
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(cleanup(env).catch((error) => console.error("scheduled cleanup failed", error)));
   },
 };
 
@@ -52,12 +60,42 @@ function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
 }
 
+async function readLimitedBody(request, maxBytes) {
+  const length = Number(request.headers.get("content-length"));
+  if (length > maxBytes) fail("too_large", 413);
+  if (!request.body) fail("bad_request");
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      fail("too_large", 413);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 async function body(request) {
+  const bytes = await readLimitedBody(request, MAX_JSON_BODY_BYTES);
+  let value;
   try {
-    return await request.json();
+    value = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     fail("bad_request");
   }
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail("bad_request");
+  return value;
 }
 
 const text = (v, max) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : null);
@@ -74,18 +112,29 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
  */
 async function rateLimited(env, key, limit) {
   const now = Date.now();
-  const row = await env.DB.prepare("SELECT hits, reset_at FROM rate_limits WHERE key=?").bind(key).first();
-  if (!row || row.reset_at <= now) {
-    await env.DB.prepare(
-      "INSERT INTO rate_limits(key,hits,reset_at) VALUES(?1,1,?2) ON CONFLICT(key) DO UPDATE SET hits=1, reset_at=excluded.reset_at",
-    )
-      .bind(key, now + limit.windowMs)
-      .run();
-    return false;
-  }
-  if (row.hits >= limit.count) return true;
-  await env.DB.prepare("UPDATE rate_limits SET hits=hits+1 WHERE key=?").bind(key).run();
-  return false;
+  const resetAt = now + limit.windowMs;
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits(key,hits,reset_at) VALUES(?1,1,?2)
+     ON CONFLICT(key) DO UPDATE SET
+       hits=CASE WHEN rate_limits.reset_at<=?3 THEN 1 ELSE rate_limits.hits+1 END,
+       reset_at=CASE WHEN rate_limits.reset_at<=?3 THEN excluded.reset_at ELSE rate_limits.reset_at END
+     RETURNING hits`,
+  ).bind(key, resetAt, now).first();
+  return !row || row.hits > limit.count;
+}
+
+async function cleanup(env) {
+  const now = Date.now();
+  const last = await env.DB.prepare("SELECT value FROM maintenance WHERE key=?").bind(CLEANUP_KEY).first();
+  if (last && now - Number(last.value) < CLEANUP_INTERVAL_MS) return;
+  const cutoff = now - SESSION_IDLE_MS;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE last_seen<?").bind(cutoff),
+    env.DB.prepare("DELETE FROM rooms WHERE created_at<?").bind(now - 24 * 60 * 60 * 1000),
+    env.DB.prepare("DELETE FROM rate_limits WHERE reset_at<?").bind(now),
+    env.DB.prepare("DELETE FROM links WHERE expires_at>0 AND expires_at<?").bind(now),
+    env.DB.prepare("INSERT INTO maintenance(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(CLEANUP_KEY, String(now)),
+  ]);
 }
 
 /** The address the request came from, for the rate limits. */
@@ -172,6 +221,7 @@ async function newSession(env, userId) {
 }
 
 async function register(request, env) {
+  if (await rateLimited(env, `register:${addressOf(request)}`, LIMIT_AUTH)) fail("too_many", 429);
   const b = await body(request);
   const name = cleanUsername(b.username);
   const key = authKey(b.authKey);
@@ -190,6 +240,7 @@ async function register(request, env) {
 }
 
 async function login(request, env) {
+  if (await rateLimited(env, `login:${addressOf(request)}`, LIMIT_AUTH)) fail("too_many", 429);
   const b = await body(request);
   const name = cleanUsername(b.username);
   const key = authKey(b.authKey);
@@ -355,7 +406,9 @@ async function putActivity(request, env, user) {
   // The song's service and id, so a friend can play the same song in Relay.
   const source = typeof b.source === "string" && /^[a-z]{2,12}$/.test(b.source) ? b.source : null;
   const sourceId = typeof b.sourceId === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(b.sourceId) ? b.sourceId : null;
-  const started = Number.isFinite(b.startedAt) ? Math.floor(b.startedAt) : Date.now();
+  const now = Date.now();
+  const rawStarted = Number.isFinite(b.startedAt) ? Math.floor(b.startedAt) : now;
+  const started = Math.max(now - 24 * 3600 * 1000, Math.min(now + 10 * 1000, rawStarted));
   const duration = Number.isFinite(b.durationMs) ? Math.max(0, Math.min(Math.floor(b.durationMs), 24 * 3600 * 1000)) : 0;
   await env.DB.prepare(
     `INSERT INTO activity(user_id,title,artist,cover,link,playing,started_at,duration_ms,room,updated_at,source,source_id)
@@ -364,7 +417,7 @@ async function putActivity(request, env, user) {
        playing=excluded.playing, started_at=excluded.started_at, duration_ms=excluded.duration_ms, room=excluded.room,
        updated_at=excluded.updated_at, source=excluded.source, source_id=excluded.source_id`,
   )
-    .bind(user.id, title, text(b.artist, 300) ?? "", cover, link, b.playing ? 1 : 0, started, duration, room, Date.now(), source, sourceId)
+    .bind(user.id, title, text(b.artist, 300) ?? "", cover, link, b.playing ? 1 : 0, started, duration, room, now, source, sourceId)
     .run();
   return json({ ok: true });
 }
@@ -377,8 +430,8 @@ async function clearActivity(env, user) {
 // ---- sync (encrypted on the PC; opaque here) -------------------------------------------------
 
 async function putSync(request, env, user) {
-  const bytes = await request.arrayBuffer();
-  if (!bytes.byteLength || bytes.byteLength > MAX_SYNC_BYTES) fail("too_large", 413);
+  const bytes = await readLimitedBody(request, MAX_SYNC_BYTES);
+  if (!bytes.byteLength) fail("too_large", 413);
   const updated = Date.now();
   await env.SYNC.put(`sync:${user.id}`, bytes, { metadata: { updated } });
   return json({ ok: true, updated });
@@ -429,7 +482,8 @@ async function ping(request, env) {
   const id = typeof b.install === "string" && /^[0-9a-f-]{36}$/.test(b.install) ? b.install : null;
   const version = typeof b.version === "string" && /^\d+\.\d+\.\d+(-dev)?$/.test(b.version) ? b.version : null;
   if (!id || !version) fail("bad_request");
-  // Open to anyone, so one install may only report a few times a day.
+  // Open to anyone, so rate limit by both IP address and install ID.
+  if (await rateLimited(env, `ping_ip:${addressOf(request)}`, LIMIT_PING)) fail("too_many", 429);
   if (await rateLimited(env, `ping:${id}`, LIMIT_PING)) fail("too_many", 429);
   const now = Date.now();
   await env.DB.prepare(
@@ -441,8 +495,15 @@ async function ping(request, env) {
 }
 
 async function adminStats(request, env) {
+  if (await rateLimited(env, `admin:${addressOf(request)}`, LIMIT_ADMIN)) fail("too_many", 429);
   const key = request.headers.get("x-admin-key") || "";
-  if (!env.ADMIN_KEY || key !== env.ADMIN_KEY) fail("forbidden", 403);
+  if (!env.ADMIN_KEY) fail("forbidden", 403);
+  const a = new TextEncoder().encode(key);
+  const b = new TextEncoder().encode(env.ADMIN_KEY);
+  const candidate = new Uint8Array(b.length);
+  candidate.set(a.subarray(0, b.length));
+  const matches = crypto.subtle.timingSafeEqual(candidate, b);
+  if (a.length !== b.length || !matches) fail("forbidden", 403);
   const now = Date.now();
   const day = 24 * 3600 * 1000;
   const one = (sql, ...args) => env.DB.prepare(sql).bind(...args).first();
@@ -473,9 +534,29 @@ async function createRoom(env, user) {
   fail("internal", 500);
 }
 
+function unbase64url(s) {
+  try {
+    const bin = atob(s.replaceAll("-", "+").replaceAll("_", "/"));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 async function hmac(env, message) {
+  if (!env.TICKET_SECRET) fail("internal", 500);
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.TICKET_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return base64url(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message)));
+}
+
+async function verifyHmac(env, message, signature) {
+  if (!env.TICKET_SECRET) return false;
+  const sigBytes = unbase64url(signature);
+  if (!sigBytes) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.TICKET_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  return crypto.subtle.verify("HMAC", key, sigBytes, new TextEncoder().encode(message));
 }
 
 /** A one-minute ticket to open the room's connection from the page without the account token. */
@@ -489,7 +570,7 @@ async function roomTicket(env, user, code) {
 async function joinRoom(request, env, code, ticket) {
   if (request.headers.get("upgrade") !== "websocket") fail("bad_request", 426);
   const [claim, sig] = (ticket || "").split(".");
-  if (!claim || !sig || sig !== (await hmac(env, claim))) fail("forbidden", 403);
+  if (!claim || !sig || !(await verifyHmac(env, claim, sig))) fail("forbidden", 403);
   let data;
   try {
     data = JSON.parse(atob(claim.replaceAll("-", "+").replaceAll("_", "/")));

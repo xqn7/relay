@@ -74,8 +74,11 @@ export class AudioEngine {
   private tap: AnalyserNode | null = null;
   private decks: Deck[] = [];
   private active = 0;
+  private revision = 0;
   private nextReady = false;
   private transitioning = false;
+  private transitionFrom: Deck | null = null;
+  private transitionTimer = 0;
   private nearEndSent = false;
   private gaplessTimer = 0;
   private stallTimer = 0;
@@ -170,15 +173,20 @@ export class AudioEngine {
   /** Loads a song into the active deck, fading out whatever played before. */
   async load(url: string, opts: LoadOptions): Promise<void> {
     this.ensure();
+    const revision = ++this.revision;
+    this.wantPlaying = false;
+    this.stopTransition();
     this.cancelTimers();
     const old = this.cur;
     if (!old.el.paused) await this.fadeTo(old, 0, FADE_S);
+    if (revision !== this.revision) return;
     this.quietPause(old);
     this.clearNext();
     this.prepareDeck(old, url, opts.loudnessDb, opts.endMs ?? null);
     if (opts.startMs) await this.seekWhenReady(old, opts.startMs / 1000);
+    if (revision !== this.revision) return;
     this.wantPlaying = opts.autoplay;
-    if (opts.autoplay) await this.start(old, FADE_S);
+    if (opts.autoplay) await this.start(old, FADE_S, revision);
     else this.events.state(false, false);
   }
 
@@ -218,6 +226,8 @@ export class AudioEngine {
   /** Stops and empties the active deck, e.g. after a song failed for good. */
   unload(): void {
     if (!this.ctx) return;
+    this.revision += 1;
+    this.stopTransition();
     this.cancelTimers();
     this.clearNext();
     const deck = this.cur;
@@ -231,27 +241,34 @@ export class AudioEngine {
 
   async play(): Promise<void> {
     if (!this.ctx || !this.cur.url) return;
+    const revision = ++this.revision;
     this.wantPlaying = true;
     await this.ctx.resume();
-    await this.start(this.cur, FADE_S);
+    if (revision !== this.revision) return;
+    await this.start(this.cur, FADE_S, revision);
   }
 
   async pause(): Promise<void> {
     if (!this.ctx) return;
+    const revision = ++this.revision;
     this.wantPlaying = false;
+    this.stopTransition();
     this.cancelTimers();
     this.events.state(false, false);
-    await this.fadeTo(this.cur, 0, FADE_S);
-    if (!this.wantPlaying) this.quietPause(this.cur);
+    const deck = this.cur;
+    await this.fadeTo(deck, 0, FADE_S);
+    if (revision === this.revision && !this.wantPlaying) this.quietPause(deck);
   }
 
   async seek(ms: number): Promise<void> {
     if (!this.ctx || !this.cur.url) return;
+    const revision = ++this.revision;
     this.cancelTimers();
     this.clearNext();
     const deck = this.cur;
     const wasPlaying = !deck.el.paused;
     if (wasPlaying) await this.fadeTo(deck, 0, SEEK_FADE_S);
+    if (revision !== this.revision || deck !== this.cur) return;
     deck.el.currentTime = Math.max(0, ms / 1000);
     this.nearEndSent = false;
     if (wasPlaying) this.fadeTo(deck, 1, SEEK_FADE_S);
@@ -367,14 +384,19 @@ export class AudioEngine {
     return this.tap;
   }
 
-  private async start(deck: Deck, fadeS: number): Promise<void> {
+  private async start(deck: Deck, fadeS: number, revision = this.revision): Promise<void> {
     await this.ctx!.resume();
+    if (revision !== this.revision || deck !== this.cur || !this.wantPlaying) return;
     try {
       await deck.el.play();
     } catch (e) {
       // A newer load() or pause() interrupted this play(); that's expected, not an error.
-      if (e instanceof DOMException && e.name === "AbortError") return;
+      if (revision !== this.revision || (e instanceof DOMException && e.name === "AbortError")) return;
       this.events.error("load");
+      return;
+    }
+    if (revision !== this.revision || deck !== this.cur || !this.wantPlaying) {
+      this.quietPause(deck);
       return;
     }
     this.events.state(true, false);
@@ -482,16 +504,32 @@ export class AudioEngine {
     this.cancelTimers();
     const from = this.cur;
     const to = this.other;
+    const revision = ++this.revision;
     this.active = 1 - this.active;
     this.nextReady = false;
     this.nearEndSent = false;
     this.events.advanced();
     const ramp = Math.max(fadeS, 0.02);
-    this.start(to, ramp);
-    this.fadeTo(from, 0, ramp).then(() => {
+    this.start(to, ramp, revision);
+    this.fadeTo(from, 0, ramp);
+    clearTimeout(this.transitionTimer);
+    this.transitionFrom = from;
+    this.transitionTimer = window.setTimeout(() => {
       from.el.pause();
-      this.transitioning = false;
-    });
+      if (this.transitionFrom === from) {
+        this.transitionFrom = null;
+        this.transitioning = false;
+        this.transitionTimer = 0;
+      }
+    }, ramp * 1000);
+  }
+
+  private stopTransition(): void {
+    clearTimeout(this.transitionTimer);
+    this.transitionTimer = 0;
+    if (this.transitionFrom) this.quietPause(this.transitionFrom);
+    this.transitionFrom = null;
+    this.transitioning = false;
   }
 
   private cancelTimers(): void {
@@ -502,7 +540,7 @@ export class AudioEngine {
   }
 
   private onEnded(): void {
-    if (this.transitioning) return;
+    if (this.transitioning || !this.wantPlaying) return;
     if (this.nextReady && this.wantPlaying) {
       this.transition(0);
       return;

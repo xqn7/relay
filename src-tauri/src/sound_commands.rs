@@ -64,15 +64,6 @@ pub async fn export_mp3(app: tauri::AppHandle, state: St<'_>, tracks: Vec<Track>
 pub fn export_reveal(state: St) -> AppResult<()> {
     let last = state.last_export.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let path = last.ok_or_else(|| AppError::new("not_found", "nothing exported yet"))?;
-    let mut cmd = std::process::Command::new("explorer.exe");
-    if path.is_file() {
-        // explorer wants "/select," and the path as one argument.
-        let mut arg = std::ffi::OsString::from("/select,");
-        arg.push(&path);
-        cmd.arg(arg);
-    } else {
-        cmd.arg(&path);
-    }
-    cmd.spawn()?;
+    crate::util::reveal_in_explorer(&path, true)?;
     Ok(())
 }

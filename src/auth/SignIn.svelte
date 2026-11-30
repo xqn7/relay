@@ -48,9 +48,11 @@
 
   /** Checks the username as it's typed, but not on every key: the server is asked later. */
   let nameTimer = 0;
+  let nameRequest = 0;
   const validName = (name: string) => /^[a-z0-9][a-z0-9_.]{2,19}$/.test(name);
   function checkName() {
     clearTimeout(nameTimer);
+    const request = ++nameRequest;
     const name = username.trim();
     if (!name) {
       nameState = "";
@@ -66,10 +68,12 @@
     nameTimer = window.setTimeout(async () => {
       try {
         const free = await api.onlineUsernameFree(name);
+        if (request !== nameRequest || username.trim() !== name) return;
         nameState = free ? "free" : "taken";
         nameError = free ? "" : t("online.usernameTaken");
       } catch {
         // The server can't be reached: the name is checked again when it's used.
+        if (request !== nameRequest || username.trim() !== name) return;
         nameState = "";
         nameError = "";
       }

@@ -136,9 +136,14 @@ fn artist_photo(state: &Arc<AppState>, artist_id: Option<&str>) -> Option<String
     state.desktop.artist_photos.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), None);
     let state = state.clone();
     tauri::async_runtime::spawn(async move {
-        if let Ok(page) = crate::library_commands::cached_artist(&state, crate::sources::YOUTUBE, &id).await {
-            state.desktop.artist_photos.lock().unwrap_or_else(|p| p.into_inner()).insert(id, page.avatar);
-            refresh_discord(&state);
+        match crate::library_commands::cached_artist(&state, crate::sources::YOUTUBE, &id).await {
+            Ok(page) => {
+                state.desktop.artist_photos.lock().unwrap_or_else(|p| p.into_inner()).insert(id, page.avatar);
+                refresh_discord(&state);
+            }
+            Err(_) => {
+                state.desktop.artist_photos.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+            }
         }
     });
     None
@@ -194,7 +199,7 @@ pub fn on_setting(state: &Arc<AppState>, key: &str) {
         "miniOnTop" => overlays::apply_mini_settings(app),
         "desktopLyrics" => overlays::sync_lyrics(app),
         "lyricsPosition" => overlays::reset_position(app, overlays::LYRICS),
-        "gameMode" => crate::os_events::recheck_game(),
+        "gameMode" => crate::os_events::set_game_mode(state.db.pref::<bool>("gameMode").unwrap_or(false)),
         "startWithWindows" => sync_autostart(state),
         "youtubeUseAccount" => crate::youtube_account::sync_tools(state),
         k if k.starts_with("discord") => refresh_discord(state),

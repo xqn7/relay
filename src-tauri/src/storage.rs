@@ -9,7 +9,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::sources::{Quality, Track};
-use crate::util::now_secs;
+use crate::util::{lock, now_secs};
 use crate::AppState;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -88,14 +88,11 @@ pub struct OfflineLists {
     pub cached: Vec<Track>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
-}
-
 /// File name (without extension) for a track id. Hashed, because ids are case-sensitive
 /// (YouTube) while Windows file names are not.
 pub fn file_stem(track_id: &str) -> String {
-    Sha256::digest(track_id.as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect()
+    let digest = Sha256::digest(track_id.as_bytes());
+    crate::util::hex_lower(&digest[..12])
 }
 
 pub fn ext_for_mime(mime: &str) -> &'static str {
@@ -268,16 +265,27 @@ pub fn keep(state: &AppState, track_id: &str, from: &Path, played: &Track, stand
     let kind = if state.db.with(|c| is_wanted(c, track_id, liked))? { DOWNLOAD } else { CACHE };
     let file = format!("{}.{}", file_stem(track_id), ext_for_mime(mime));
     let to = state.storage.dir(kind).join(&file);
-    move_file(from, &to)?;
-    let bytes = std::fs::metadata(&to)?.len();
     let played = serde_json::to_string(played)?;
-    state.db.with(|c| {
+    move_file(from, &to)?;
+    let bytes = match std::fs::metadata(&to) {
+        Ok(metadata) => metadata.len(),
+        Err(error) => {
+            let _ = move_file(&to, from);
+            return Err(error.into());
+        }
+    };
+    if let Err(error) = state.db.with(|c| {
         c.execute(
             "INSERT OR REPLACE INTO audio_files(track_id,kind,file,bytes,mime,played,stand_in,loudness_db,last_used)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![track_id, kind, file, bytes as i64, mime, played, stand_in, loudness_db.map(f64::from), now_secs()],
         )
-    })?;
+    }) {
+        if let Err(rollback_error) = move_file(&to, from) {
+            eprintln!("couldn't restore stream buffer {} after storage failure: {rollback_error}", from.display());
+        }
+        return Err(error);
+    }
     if kind == CACHE {
         enforce_cache_limit(state);
     }

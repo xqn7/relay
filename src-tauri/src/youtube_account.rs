@@ -161,8 +161,15 @@ pub fn open_login(app: &AppHandle) -> AppResult<()> {
             }
             let landed = matches!(payload.url().host_str(), Some("music.youtube.com" | "www.youtube.com"));
             if landed {
+                static CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
                 let app = window.app_handle().clone();
-                tauri::async_runtime::spawn(async move { capture(&app).await });
+                tauri::async_runtime::spawn(async move {
+                    capture(&app).await;
+                    CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
+                });
             }
         })
         .build()

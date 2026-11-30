@@ -64,11 +64,16 @@ describe("the room's messages", () => {
     expect(parseRoomMessage(JSON.stringify({ type: "state", state }))?.type).toBe("state");
   });
 
-  it("ignores anything else", () => {
+  it("ignores anything else and malformed room payloads", () => {
     expect(parseRoomMessage("not json")).toBeNull();
     expect(parseRoomMessage("[]")).toBeNull();
     expect(parseRoomMessage(JSON.stringify({ type: "chat", text: "hi" }))).toBeNull();
     expect(parseRoomMessage(JSON.stringify({ nope: 1 }))).toBeNull();
+    expect(parseRoomMessage(JSON.stringify({ type: "members", members: [1] }))).toBeNull();
+    expect(parseRoomMessage(JSON.stringify({ type: "welcome", state: { ...state, positionMs: -1 }, members: [] }))).toBeNull();
+    expect(parseRoomMessage(JSON.stringify({ type: "state", state: { track: {}, positionMs: 0 } }))).toBeNull();
+    expect(parseRoomMessage(JSON.stringify({ type: "state", state: { ...state, track: { ...state.track, durationMs: -1 } } }))).toBeNull();
+    expect(parseRoomMessage(JSON.stringify({ type: "state", state: { ...state, positionMs: Number.MAX_VALUE } }))).toBeNull();
   });
 });
 
@@ -79,6 +84,19 @@ describe("the room client", () => {
     expect(roomSocket).toHaveBeenCalledWith("abc123");
     expect(client.code).toBe("abc123");
     expect(roomSet).toHaveBeenCalledWith("abc123");
+  });
+
+  it("does not let a delayed ticket replace a newer room", async () => {
+    let resolveTicket!: (url: string) => void;
+    roomSocket.mockReturnValueOnce(new Promise<string>((resolve) => (resolveTicket = resolve)));
+    const client = new RoomClient();
+    const oldJoin = client.join("OLD123");
+    await client.join("NEW123");
+    const currentSocket = FakeSocket.last;
+    resolveTicket("ws://127.0.0.1:8787/v1/rooms/OLD123/ws?ticket=old");
+    await oldJoin;
+    expect(client.code).toBe("NEW123");
+    expect(FakeSocket.last).toBe(currentSocket);
   });
 
   it("sends the song, and not the answer to the room", async () => {

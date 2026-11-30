@@ -143,7 +143,12 @@ pub(crate) fn show_main(app: &AppHandle) {
 
 /// Quitting asks the UI to save the queue and position first; if the UI doesn't answer within
 /// a moment (e.g. it crashed), Relay quits anyway.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) fn request_quit(app: &AppHandle) {
+    if QUITTING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let _ = app.emit("app-closing", ());
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

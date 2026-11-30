@@ -526,10 +526,12 @@ class Player {
     if (i == null) return;
     const item = this.queue.items[i];
     const token = this.loadToken;
+    const uid = item.uid;
     try {
       const prepared = await this.prepare(item.track);
       // The queue may have changed while we waited; only preload if this is still next.
-      if (token !== this.loadToken || Q.nextIndex(this.queue, true, this.skipItem) !== this.queue.items.indexOf(item)) return;
+      const nextIndex = Q.nextIndex(this.queue, true, this.skipItem);
+      if (token !== this.loadToken || !this.queue.items.some((queued) => queued.uid === uid) || nextIndex == null || this.queue.items[nextIndex]?.uid !== uid) return;
       const trim = trimOf(item.track);
       this.engine.preloadNext(prepared.url, prepared.loudnessDb, trim?.startMs ?? 0, trim?.endMs ?? null);
       this.preloadedUid = item.uid;
@@ -587,11 +589,12 @@ class Player {
   }
 
   private onAdvanced(): void {
-    const index = this.queue.items.findIndex((i) => i.uid === this.preloadedUid);
+    const uid = this.preloadedUid;
+    const index = uid ? this.queue.items.findIndex((i) => i.uid === uid) : -1;
     // Cleared before setQueue, which would otherwise treat the preload as stale and cut the fade.
     this.preloadedUid = null;
     const item = this.queue.items[index];
-    if (!item) return;
+    if (!item || item.uid !== uid) return;
     this.setQueue({ ...this.queue, index });
     this.loadedUid = item.uid;
     this.loadToken++;
@@ -630,7 +633,7 @@ class Player {
   /** A stream broke mid-song: resolve it again once and continue from the same spot. */
   private async onError(reason: "load" | "stall"): Promise<void> {
     const item = this.current;
-    if (!item) return;
+    if (!item || this.loading) return;
     if (this.retriedUid === item.uid) {
       // Unload so the dead stream can't fire more errors and start another retry.
       this.engine.unload();
@@ -645,6 +648,7 @@ class Player {
     try {
       const prepared = await this.prepare(item.track, true);
       if (token !== this.loadToken) return;
+      if (token !== this.loadToken || this.current?.uid !== item.uid) return;
       await this.engine.load(`${prepared.url}?r=${Date.now()}`, { startMs: at, autoplay: true, loudnessDb: prepared.loudnessDb });
     } catch (e) {
       if (token === this.loadToken) this.failAndSkip(item, e);

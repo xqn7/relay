@@ -526,7 +526,7 @@ pub fn open_external(url: String) -> AppResult<()> {
     if !ok {
         return Err(AppError::new("invalid_input", "only plain https links can be opened"));
     }
-    std::process::Command::new("explorer.exe").arg(&url).spawn()?;
+    crate::util::open_external(&url)?;
     Ok(())
 }
 

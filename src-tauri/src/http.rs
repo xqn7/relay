@@ -35,6 +35,9 @@ impl Http {
         let wait = {
             let mut map = self.last_hit.lock().unwrap_or_else(|p| p.into_inner());
             let now = Instant::now();
+            if map.len() > 100 {
+                map.retain(|_, &mut t| now.saturating_duration_since(t) < Duration::from_secs(60));
+            }
             let next = map.get(&host).map(|t| *t + MIN_SPACING).unwrap_or(now).max(now);
             map.insert(host, next);
             next - now
