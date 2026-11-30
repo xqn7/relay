@@ -112,6 +112,8 @@
     }
   });
   const tracks = $derived(visible.map((i) => i.track));
+  const savedOfflineTracks = $derived(mode === "offline" ? visible.filter((i) => offline.downloaded.has(i.track.id)).map((i) => i.track) : []);
+  const cachedTracks = $derived(mode === "offline" ? visible.filter((i) => offline.cached.has(i.track.id)).map((i) => i.track) : []);
   const itemIds = $derived(mode === "playlist" ? visible.map((i) => i.itemId) : undefined);
   const totalMs = $derived(items.reduce((sum, i) => sum + (i.track.durationMs ?? 0), 0));
   const unmatched = $derived(items.filter((i) => i.track.via === "none").map((i) => i.track));
@@ -313,7 +315,23 @@
           <button class="link" onclick={clearFilters}>{t("filter.clear")}</button>
         </div>
       {/if}
-      <TrackList {tracks} {itemIds} playlistId={mode === "playlist" ? id : undefined} reorderable={mode === "playlist" && sort === "custom" && !filtering} showAlbum onchanged={load} />
+      {#if mode === "offline"}
+        {#if savedOfflineTracks.length > 0}
+          <section class="offline-group">
+            <h2>{t("storage.saved", { n: savedOfflineTracks.length })}</h2>
+            <TrackList tracks={savedOfflineTracks} showAlbum />
+          </section>
+        {/if}
+        {#if cachedTracks.length > 0}
+          <section class="offline-group">
+            <h2>{t("storage.cachedSongs", { n: cachedTracks.length })}</h2>
+            <p>{t("storage.cachedDesc")}</p>
+            <TrackList tracks={cachedTracks} showAlbum />
+          </section>
+        {/if}
+      {:else}
+        <TrackList {tracks} {itemIds} playlistId={mode === "playlist" ? id : undefined} reorderable={mode === "playlist" && sort === "custom" && !filtering} showAlbum onchanged={load} />
+      {/if}
     {/if}
   </div>
 {/if}
@@ -331,6 +349,19 @@
   .drop-ready {
     background: rgba(var(--ink), 0.04);
     box-shadow: inset 0 0 0 2px rgba(var(--ink), 0.5);
+  }
+  .offline-group + .offline-group {
+    margin-top: 28px;
+  }
+  .offline-group h2 {
+    margin: 0 0 4px 8px;
+    font-size: var(--fs-md);
+    font-weight: 700;
+  }
+  .offline-group p {
+    margin: 0 0 8px 8px;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
   }
   .none {
     padding: 40px 0;

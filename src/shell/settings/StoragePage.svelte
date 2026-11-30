@@ -38,9 +38,10 @@
     api.localFolder().then((f) => (folder = f)).catch(() => {});
   });
 
-  const myMusic = $derived(usage ? usage.downloadsBytes + usage.importedBytes : 0);
+  const downloads = $derived(usage?.downloadsBytes ?? 0);
+  const imported = $derived(usage?.importedBytes ?? 0);
   const cache = $derived(usage ? usage.cacheSongsBytes + usage.artworkBytes + usage.lyricsBytes : 0);
-  const total = $derived(myMusic + cache);
+  const total = $derived(downloads + imported + cache);
 
   function sizeOptions(sizes: number[]) {
     return sizes.map((gb) => ({ value: gb, label: gb === 0 ? t("storage.noLimit") : `${gb} GB` }));
@@ -77,6 +78,16 @@
           loadUsage();
         })
         .catch(fail);
+    if (what === "songs") {
+      dialogs.open({
+        kind: "confirm",
+        title: t("storage.clearCacheTitle"),
+        body: t("storage.clearCacheBody", { n: usage?.cacheSongsCount ?? 0, size: formatBytes(usage?.cacheSongsBytes ?? 0) }),
+        confirm: t("storage.clear"),
+        onConfirm: run,
+      });
+      return;
+    }
     if (what !== "downloads") return run();
     dialogs.open({ kind: "confirm", title: t("storage.removeDownloadsTitle"), body: t("storage.removeDownloadsBody"), confirm: t("storage.remove"), onConfirm: run });
   }
@@ -138,12 +149,14 @@
     </div>
     <div class="bar" role="img" aria-label={t("storage.usedDesc")}>
       {#if total > 0}
-        <span class="mine" style:width="{(myMusic / total) * 100}%"></span>
+        <span class="downloads" style:width="{(downloads / total) * 100}%"></span>
+        <span class="imported" style:width="{(imported / total) * 100}%"></span>
         <span class="cache" style:width="{(cache / total) * 100}%"></span>
       {/if}
     </div>
     <div class="legend">
-      <span><i class="dot mine"></i>{t("storage.myMusic")} · {formatBytes(myMusic)}</span>
+      <span><i class="dot downloads"></i>{t("storage.downloads")} · {formatBytes(downloads)}</span>
+      <span><i class="dot imported"></i>{t("storage.imported")} · {formatBytes(imported)}</span>
       <span><i class="dot cache"></i>{t("storage.cache")} · {formatBytes(cache)}</span>
       {#if usage?.freeBytes != null}<span class="free">{t("storage.free", { size: formatBytes(usage.freeBytes) })}</span>{/if}
     </div>
@@ -178,7 +191,7 @@
 {#if visible("storage.maxCache", "storage.maxCacheDesc") || visible("storage.showCached", "storage.showCachedDesc")}
   <h3>{t("storage.cache")}</h3>
   <div class="card">
-    <SettingRow label={t("storage.cachedSongs", { n: usage?.cacheSongsCount ?? 0 })} desc={formatBytes(usage?.cacheSongsBytes ?? 0)}>
+    <SettingRow label={t("storage.cachedSongs", { n: usage?.cacheSongsCount ?? 0 })} desc={`${formatBytes(usage?.cacheSongsBytes ?? 0)} · ${t("storage.cachedDesc")}`}>
       <Button variant="ghost" icon="folder" onclick={() => api.storageOpen("cache").catch(fail)}>{t("settings.open")}</Button>
       <Button variant="secondary" disabled={!usage?.cacheSongsCount} onclick={() => clear("songs")}>{t("storage.clear")}</Button>
     </SettingRow>
@@ -280,8 +293,11 @@
     min-width: 2px;
     transition: width var(--t) var(--ease);
   }
-  .mine {
+  .downloads {
     background: rgba(var(--ink), 0.9);
+  }
+  .imported {
+    background: rgba(var(--ink), 0.62);
   }
   .cache {
     background: rgba(var(--ink), 0.38);
@@ -302,6 +318,7 @@
     margin-left: auto;
   }
   .dot {
+    flex: none;
     width: 8px;
     height: 8px;
     border-radius: 50%;
