@@ -79,7 +79,7 @@
     overflow-y: auto;
     padding: 5px;
     border-radius: var(--r-md);
-    background: rgba(var(--panel), 0.78);
+    background: rgba(var(--panel), 0.84);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   }
   button {

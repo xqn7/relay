@@ -410,6 +410,15 @@
     border-radius: var(--r-lg);
     background: rgba(var(--panel), 0.82);
   }
+  /* With no history and no query the tray says the input's placeholder back, word for
+     word: as a bare grey line it stops reading as a second input box. */
+  .results:has(> .hint) {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   .scroll {
     overflow-y: auto;
     margin: 0 -4px;
