@@ -295,8 +295,9 @@
     height: 56px;
     border: 0;
     border-radius: 50%;
-    background: var(--accent);
-    color: var(--accent-contrast);
+    /* A big neutral disk, like the bar's play key. */
+    background: var(--primary);
+    color: var(--on-primary);
     box-shadow: var(--shadow-md);
     transition: transform var(--t-fast) var(--ease), filter var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
   }
@@ -311,7 +312,7 @@
     opacity: 0.4;
   }
   .play :global(.spinner) {
-    color: var(--accent-contrast);
+    color: var(--on-primary);
   }
   .side {
     display: grid;
@@ -334,6 +335,6 @@
     flex: 1;
   }
   .volume :global(.slider .fill) {
-    background: var(--accent);
+    background: var(--primary);
   }
 </style>
