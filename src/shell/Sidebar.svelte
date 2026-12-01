@@ -184,58 +184,58 @@
     z-index: 20;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    padding: var(--s4) var(--s2) var(--s4);
-    background: rgba(var(--panel), 0.55);
+    align-items: stretch;
+    padding: var(--s4) var(--s3) var(--s4);
+    /* Frosted, but dense enough that nothing reads through it. */
+    background: rgba(var(--panel), 0.94);
     backdrop-filter: var(--blur);
     -webkit-backdrop-filter: var(--blur);
+    border-right: 1px solid rgba(var(--ink), 0.07);
   }
   .logo {
-    display: grid;
-    place-items: center;
-    height: 40px;
-    margin-bottom: var(--s4);
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    height: 44px;
+    padding: 0 6px;
+    margin-bottom: var(--s1);
   }
   .logo img {
     pointer-events: none;
   }
-  .logo {
-    position: relative;
-  }
+  /* Beside the logo now that the rail is wide enough for words. */
   .dev {
-    position: absolute;
-    bottom: -8px;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 0 5px;
-    border-radius: 4px;
+    margin-left: auto;
+    padding: 0 6px;
+    border-radius: 5px;
     background: var(--glass-raised);
     color: var(--text-2);
     font-size: 10px;
     font-weight: 600;
     letter-spacing: 0.04em;
-    line-height: 15px;
+    line-height: 17px;
     pointer-events: none;
   }
   .rail {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: var(--s1);
-    padding: var(--s1);
-    border-radius: var(--r-md);
-    background: rgba(var(--ink), 0.05);
+    align-items: stretch;
+    gap: 2px;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
   }
   .lists {
-    margin-top: var(--s2);
+    margin-top: var(--s3);
     min-height: 0;
     flex: 0 1 auto;
   }
   .scroll {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: var(--s1);
+    align-items: stretch;
+    gap: 2px;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: none;
@@ -244,81 +244,92 @@
     display: none;
   }
   .sep {
-    width: 22px;
+    width: 100%;
     height: 1px;
-    margin: 2px 0;
+    margin: var(--s2) 0;
     background: var(--hairline);
   }
   button {
     display: grid;
-    place-items: center;
+    grid-template-columns: 36px minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: center;
+    justify-items: center;
     flex: none;
-    width: 40px;
-    height: 40px;
-    padding: 0;
+    width: 100%;
+    height: 34px;
+    padding: 0 var(--s2);
     border: 0;
-    border-radius: var(--r-md);
+    border-radius: var(--r-sm);
     background: transparent;
-    color: var(--text-3);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+    font-weight: var(--w-medium);
+    text-align: left;
     transition:
       color var(--t-fast) var(--ease),
       background var(--t-fast) var(--ease),
       transform var(--t) var(--ease),
       box-shadow var(--t) var(--ease);
   }
+  /* The words come from the button's own title, so the markup stays exactly as it is
+     while the rail reads like Apple Music's: mark, then the name of the place. */
+  button::after {
+    content: attr(title);
+    justify-self: start;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
   button:hover {
     color: var(--text);
     background: var(--hover);
   }
-  /* The active place gets the accent; everything else stays neutral. */
+  /* The place you are in: one quiet capsule, its mark and name in the accent. */
   button.active {
     color: var(--accent);
-    background: var(--accent-soft);
+    background: rgba(var(--ink), 0.1);
   }
   .item.over,
   .files {
-    color: var(--accent);
-    transform: scale(1.12);
-    box-shadow: 0 0 0 2px var(--accent);
+    color: var(--text);
+    transform: none;
+    box-shadow: 0 0 0 2px rgba(var(--ink), 0.32);
   }
-  .item.active .glyph {
-    background: transparent;
-    color: var(--accent);
-  }
-  .glyph {
+  /* No tile behind a mark: Apple's tray marks are plain icons. */
+  .glyph,
+  .item.active .glyph,
+  .opened .glyph {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--r-sm);
-    background: rgba(var(--ink), 0.08);
-    color: var(--text-2);
+    width: auto;
+    height: auto;
+    background: transparent;
+    color: inherit;
   }
-  .opened .glyph {
-    background: rgba(var(--ink), 0.14);
+  .opened {
     color: var(--text);
   }
   .nested {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: var(--s1);
-    padding: var(--s1) 0;
-    border-radius: var(--r-md);
-    background: rgba(var(--ink), 0.04);
+    align-items: stretch;
+    gap: 2px;
+    padding: 2px 0 2px var(--s5);
+    border-radius: 0;
+    background: transparent;
   }
   .small {
-    width: 36px;
-    height: 36px;
-  }
-  .small .glyph {
-    width: 32px;
-    height: 32px;
+    height: 34px;
   }
   .add {
-    width: 32px;
-    height: 32px;
     margin-top: var(--s1);
+  }
+  /* Shelf-sized art (32/36px) would crowd a 34px row; rows use one compact size. */
+  button :global(.cover) {
+    width: 30px !important;
+    height: 30px !important;
   }
   /* The profile picture sits above Settings at the bottom of the rail. */
   .me {

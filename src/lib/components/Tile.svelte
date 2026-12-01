@@ -109,7 +109,7 @@
   }
   .art.over {
     transform: scale(1.04);
-    box-shadow: 0 0 0 2px var(--accent);
+    box-shadow: 0 0 0 2px rgba(var(--ink), 0.4);
   }
   .grid {
     display: grid;

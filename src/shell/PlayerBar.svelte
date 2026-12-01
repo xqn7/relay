@@ -177,25 +177,32 @@
     font-weight: 600;
     color: var(--text-2);
   }
-  .bar {
+  /* An edge-to-edge, opaque strip like Apple Music's bar: rows from the library can no
+     longer bleed through it, and no glass card floats above the page either. */
+  footer.bar {
     position: fixed;
-    left: calc(var(--sidebar-box) + var(--gutter));
-    right: var(--gutter);
-    bottom: var(--gutter);
+    left: var(--sidebar-box);
+    right: 0;
+    bottom: 0;
     height: var(--player-h);
     z-index: 40;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: var(--s4);
-    padding: 0 var(--s4);
-    border-radius: var(--r-lg);
-    background: rgba(var(--panel), 0.6);
+    padding: 0 var(--s5);
+    border: 0;
+    border-top: 1px solid rgba(var(--ink), 0.09);
+    border-radius: 0;
+    background: rgb(var(--panel));
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .seek {
     position: absolute;
-    left: var(--s4);
-    right: var(--s4);
+    left: var(--s5);
+    right: var(--s5);
     top: 0;
     transform: translateY(-50%);
   }
@@ -281,8 +288,9 @@
     margin: 0 var(--s1);
     border: 0;
     border-radius: 50%;
-    background: var(--accent);
-    color: var(--accent-contrast);
+    /* A neutral disk, not a red one: off-white on dark, near-black on light. */
+    background: var(--primary);
+    color: var(--on-primary);
     box-shadow: var(--shadow-sm);
     transition: transform var(--t-fast) var(--ease), filter var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
   }
@@ -291,7 +299,7 @@
     position: absolute;
     inset: 0;
     border-radius: 50%;
-    box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.4);
+    box-shadow: 0 0 0 0 rgba(var(--ink), 0.3);
     opacity: 0;
     pointer-events: none;
   }
@@ -301,11 +309,11 @@
   @keyframes ripple {
     from {
       opacity: 1;
-      box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.4);
+      box-shadow: 0 0 0 0 rgba(var(--ink), 0.3);
     }
     to {
       opacity: 0;
-      box-shadow: 0 0 0 12px rgba(var(--accent-rgb), 0);
+      box-shadow: 0 0 0 12px rgba(var(--ink), 0);
     }
   }
   .play:hover:not(:disabled) {
@@ -319,20 +327,20 @@
     opacity: 0.4;
   }
   .play :global(.spinner) {
-    color: var(--accent-contrast);
+    color: var(--on-primary);
   }
   .tools {
     display: flex;
     justify-content: flex-end;
     gap: var(--s1);
   }
-  /* Active transport controls carry the accent; the rest of the bar stays neutral. */
+  /* Toggles read as plain, pressed-in controls: no color while they are on. */
   .tools :global(.icon-btn.active) {
-    color: var(--accent);
-    background: var(--accent-soft);
+    color: var(--text);
+    background: rgba(var(--ink), 0.1);
   }
   .volume-pop :global(.slider .fill) {
-    background: var(--accent);
+    background: var(--primary);
   }
   .volume {
     position: relative;

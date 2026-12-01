@@ -145,7 +145,8 @@
     fill: rgba(var(--ink), 0.24);
   }
   .played {
-    fill: var(--accent);
+    /* Neutral like Apple's: the passed time is a light line, never a colored one. */
+    fill: rgba(var(--ink), 0.78);
   }
   .rail {
     position: relative;
@@ -165,7 +166,7 @@
   }
   .fill {
     height: 100%;
-    background: var(--accent);
+    background: rgba(var(--ink), 0.78);
   }
   .thumb {
     position: absolute;
