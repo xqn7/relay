@@ -74,7 +74,7 @@
 <style>
   .tile {
     min-width: 0;
-    padding: 8px;
+    padding: var(--s2);
     border-radius: var(--r-lg);
     outline: none;
     transition: background var(--t-fast) var(--ease);
@@ -87,8 +87,9 @@
     position: relative;
     aspect-ratio: 1;
     overflow: hidden;
-    border-radius: var(--r-md);
+    border-radius: var(--r-lg);
     background: rgba(var(--ink), 0.06);
+    box-shadow: var(--shadow-sm);
     transition: transform var(--t) var(--ease), box-shadow var(--t) var(--ease);
   }
   .art :global(.cover) {
@@ -96,19 +97,19 @@
     height: 100% !important;
   }
   .tile:hover .art:not(.over) {
-    transform: translateY(-3px);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
   }
   :global(html[data-quality="low"]) .tile:hover .art:not(.over) {
     transform: none;
-    box-shadow: none;
+    box-shadow: var(--shadow-sm);
   }
   .art.round {
     border-radius: 50%;
   }
   .art.over {
     transform: scale(1.04);
-    box-shadow: 0 0 0 2px rgba(var(--ink), 0.85);
+    box-shadow: 0 0 0 2px var(--accent);
   }
   .grid {
     display: grid;
@@ -125,12 +126,12 @@
     background: rgba(var(--ink), 0.07);
   }
   .title {
-    margin-top: 10px;
+    margin-top: var(--s2);
     font-size: var(--fs-md);
-    font-weight: 600;
+    font-weight: var(--w-semi);
   }
   .sub {
-    margin-top: 2px;
+    margin-top: var(--s1);
     font-size: var(--fs-sm);
     color: var(--text-2);
   }

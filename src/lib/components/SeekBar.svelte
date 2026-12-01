@@ -145,7 +145,7 @@
     fill: rgba(var(--ink), 0.24);
   }
   .played {
-    fill: rgba(var(--ink), 0.92);
+    fill: var(--accent);
   }
   .rail {
     position: relative;
@@ -165,7 +165,7 @@
   }
   .fill {
     height: 100%;
-    background: rgba(var(--ink), 0.9);
+    background: var(--accent);
   }
   .thumb {
     position: absolute;

@@ -136,7 +136,7 @@
   .making {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--s2);
     margin: 0 0 var(--s6);
     font-size: var(--fs-sm);
     color: var(--text-2);
@@ -147,10 +147,11 @@
   .most h2 {
     margin: 0;
     font-size: var(--fs-xl);
-    font-weight: 700;
+    font-weight: var(--w-bold);
+    letter-spacing: -0.015em;
   }
   .most p {
-    margin: 2px 0 var(--s2);
+    margin: var(--s1) 0 var(--s2);
     font-size: var(--fs-sm);
     color: var(--text-2);
   }

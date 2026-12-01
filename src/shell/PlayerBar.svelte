@@ -179,23 +179,23 @@
   }
   .bar {
     position: fixed;
-    left: calc(var(--sidebar-w) + 12px);
-    right: 10px;
-    bottom: 10px;
+    left: calc(var(--sidebar-box) + var(--gutter));
+    right: var(--gutter);
+    bottom: var(--gutter);
     height: var(--player-h);
     z-index: 40;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: var(--s4);
-    padding: 0 var(--s3);
+    padding: 0 var(--s4);
     border-radius: var(--r-lg);
-    background: rgba(var(--panel), 0.55);
+    background: rgba(var(--panel), 0.6);
   }
   .seek {
     position: absolute;
-    left: 14px;
-    right: 14px;
+    left: var(--s4);
+    right: var(--s4);
     top: 0;
     transform: translateY(-50%);
   }
@@ -223,7 +223,7 @@
     flex: none;
     padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--r-md);
     background: none;
     transition: transform var(--t-fast) var(--ease);
   }
@@ -252,7 +252,7 @@
     place-items: center;
     width: 44px;
     height: 44px;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     background: rgba(var(--ink), 0.06);
     color: var(--text-3);
   }
@@ -260,6 +260,10 @@
     display: flex;
     align-items: center;
     gap: var(--s2);
+  }
+  /* Transport buttons read as circles, like the play key beside them. */
+  .transport :global(.icon-btn) {
+    border-radius: 50%;
   }
   .time {
     width: 44px;
@@ -269,26 +273,25 @@
     text-align: center;
   }
   .play {
+    position: relative;
     display: grid;
     place-items: center;
     width: 38px;
     height: 38px;
-    margin: 0 4px;
+    margin: 0 var(--s1);
     border: 0;
     border-radius: 50%;
-    background: var(--primary);
-    color: var(--on-primary);
-    transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
-  }
-  .play {
-    position: relative;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    box-shadow: var(--shadow-sm);
+    transition: transform var(--t-fast) var(--ease), filter var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
   }
   .play::after {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: 50%;
-    box-shadow: 0 0 0 0 rgba(var(--ink), 0.35);
+    box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.4);
     opacity: 0;
     pointer-events: none;
   }
@@ -298,15 +301,15 @@
   @keyframes ripple {
     from {
       opacity: 1;
-      box-shadow: 0 0 0 0 rgba(var(--ink), 0.35);
+      box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.4);
     }
     to {
       opacity: 0;
-      box-shadow: 0 0 0 12px rgba(var(--ink), 0);
+      box-shadow: 0 0 0 12px rgba(var(--accent-rgb), 0);
     }
   }
   .play:hover:not(:disabled) {
-    background: var(--solid);
+    filter: brightness(1.08);
     transform: scale(1.04);
   }
   .play:active:not(:disabled) {
@@ -316,24 +319,32 @@
     opacity: 0.4;
   }
   .play :global(.spinner) {
-    color: var(--on-primary);
+    color: var(--accent-contrast);
   }
   .tools {
     display: flex;
     justify-content: flex-end;
-    gap: 2px;
+    gap: var(--s1);
+  }
+  /* Active transport controls carry the accent; the rest of the bar stays neutral. */
+  .tools :global(.icon-btn.active) {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .volume-pop :global(.slider .fill) {
+    background: var(--accent);
   }
   .volume {
     position: relative;
   }
   .volume-pop {
     position: absolute;
-    right: -8px;
+    right: calc(var(--s2) * -1);
     bottom: 44px;
     width: 140px;
-    padding: 10px 14px;
+    padding: var(--s3) var(--s4);
     border-radius: var(--r-md);
-    border: 1px solid var(--hairline);
+    border: 1px solid rgba(var(--ink), 0.08);
     /* Solid, not blurred: a blur nested inside the bar's own blur renders with artifacts. */
     background: rgb(var(--panel));
   }
@@ -342,8 +353,8 @@
     position: absolute;
     left: 0;
     right: 0;
-    bottom: -16px;
-    height: 16px;
+    bottom: calc(var(--s4) * -1);
+    height: var(--s4);
   }
   .artist-link {
     padding: 0;

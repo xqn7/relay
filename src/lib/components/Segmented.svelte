@@ -26,11 +26,11 @@
     height: 28px;
     padding: 0 var(--s3);
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
     font-size: var(--fs-sm);
-    font-weight: 600;
+    font-weight: var(--w-semi);
     transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
   }
   button:hover {

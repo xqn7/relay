@@ -28,7 +28,7 @@
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    padding: 0 12px;
+    padding: 0 var(--gutter);
   }
   .right {
     display: flex;
@@ -36,8 +36,8 @@
   }
   .nav {
     display: flex;
-    gap: 2px;
-    padding: 3px;
+    gap: var(--s1);
+    padding: var(--s1);
     border-radius: var(--r-md);
     background: var(--well);
   }
@@ -47,9 +47,10 @@
     width: 28px;
     height: 26px;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
   }
   .nav button:hover:not(:disabled) {
     background: var(--hover);

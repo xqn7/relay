@@ -195,13 +195,16 @@
     place-items: center;
     width: 26px;
     height: 26px;
-    margin: 0 2px;
+    margin: 0 var(--s1);
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: var(--primary);
-    color: #0a0a0b;
-    transition: transform var(--t-fast) var(--ease);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    transition: transform var(--t-fast) var(--ease), filter var(--t-fast) var(--ease);
+  }
+  .play:hover:not(:disabled) {
+    filter: brightness(1.08);
   }
   .play:active:not(:disabled) {
     transform: scale(0.94);
