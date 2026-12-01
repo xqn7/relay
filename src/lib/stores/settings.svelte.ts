@@ -12,7 +12,7 @@ export const PITCH_RANGE = 12;
 export type BackgroundMode = "cover" | "image" | "off";
 export type MiniPosition = "left" | "center" | "right";
 export const MINI_POSITIONS: MiniPosition[] = ["left", "center", "right"];
-/** Where a custom background image is used. The mini player arrives in Phase 7 and reads it then. */
+/** Where a custom background image is used; the mini player reads it too. */
 export type BackgroundPlace = "app" | "fullscreen" | "idle" | "mini";
 export const BACKGROUND_PLACES: BackgroundPlace[] = ["app", "fullscreen", "idle", "mini"];
 
