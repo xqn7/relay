@@ -150,23 +150,23 @@
     display: grid;
     grid-template-columns: 240px 1fr;
     overflow: hidden;
-    border-radius: 16px;
-    background: rgba(var(--panel), 0.8);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    border-radius: var(--r-lg);
+    background: rgba(var(--panel), 0.72);
+    box-shadow: var(--shadow-lg);
   }
   aside {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 12px 10px;
+    padding: var(--s3) var(--s2);
     background: var(--well);
   }
   .search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--s2);
     height: 36px;
-    padding: 0 12px;
+    padding: 0 var(--s3);
     border-radius: var(--r-md);
     background: rgba(var(--ink), 0.07);
     color: var(--text-3);
@@ -186,28 +186,29 @@
   nav {
     flex: 1;
     overflow-y: auto;
-    margin-top: 10px;
+    margin-top: var(--s2);
   }
   .group {
-    margin: 14px 8px 6px;
+    margin: var(--s4) var(--s2) var(--s1);
     font-size: var(--fs-xs);
-    font-weight: 600;
+    font-weight: var(--w-semi);
     color: var(--text-3);
   }
   nav button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--s2);
     width: 100%;
     height: 34px;
-    padding: 0 10px;
+    padding: 0 var(--s3);
     border: 0;
     border-radius: var(--r-md);
     background: transparent;
     font-size: var(--fs-sm);
-    font-weight: 500;
+    font-weight: var(--w-medium);
     color: var(--text-2);
     text-align: left;
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
   }
   nav button:hover {
     color: var(--text);
@@ -225,8 +226,8 @@
   .profile {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px;
+    gap: var(--s2);
+    padding: var(--s3);
     border-radius: var(--r-lg);
     background: rgba(var(--ink), 0.06);
   }
@@ -267,15 +268,16 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    padding: 20px 16px 10px 24px;
+    padding: var(--s5) var(--s4) var(--s2) var(--gutter);
   }
   h2 {
     margin: 0;
     font-size: var(--fs-xl);
-    font-weight: 700;
+    font-weight: var(--w-bold);
+    letter-spacing: -0.015em;
   }
   header p {
-    margin: 4px 0 0;
+    margin: var(--s1) 0 0;
     font-size: var(--fs-sm);
     color: var(--text-2);
   }
@@ -283,13 +285,13 @@
     flex: 1;
     overflow-y: auto;
     /* Room below the last row, so a toast (like Undo) never hides it for good. */
-    padding: 10px 24px 72px;
+    padding: var(--s2) var(--gutter) var(--s7);
   }
   /* Section headings and cards shared by the settings pages. */
   .content :global(h3) {
-    margin: 22px 2px 10px;
+    margin: var(--s5) var(--s1) var(--s2);
     font-size: var(--fs-md);
-    font-weight: 700;
+    font-weight: var(--w-bold);
   }
   .content :global(h3:first-child) {
     margin-top: 0;
@@ -300,7 +302,7 @@
   }
   .content :global(.note) {
     margin: 0;
-    padding: 0 16px 14px;
+    padding: 0 var(--s4) var(--s4);
     font-size: var(--fs-xs);
     line-height: 1.5;
     color: var(--text-3);

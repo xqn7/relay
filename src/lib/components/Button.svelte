@@ -49,9 +49,9 @@
     border: 0;
     border-radius: var(--r-md);
     font-size: var(--fs-sm);
-    font-weight: 600;
+    font-weight: var(--w-semi);
     white-space: nowrap;
-    transition: background var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+    transition: background var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
   }
   .btn:active:not(:disabled) {
     transform: scale(0.98);
@@ -68,6 +68,7 @@
   .primary {
     background: var(--primary);
     color: var(--on-primary);
+    box-shadow: var(--shadow-sm);
   }
   .primary:hover:not(:disabled) {
     background: var(--solid);

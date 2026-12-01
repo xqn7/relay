@@ -180,18 +180,21 @@
     top: 0;
     left: 0;
     bottom: 0;
-    width: calc(var(--sidebar-w) + 12px);
+    width: var(--sidebar-box);
     z-index: 20;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 12px 0 14px 6px;
+    padding: var(--s4) var(--s2) var(--s4);
+    background: rgba(var(--panel), 0.55);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
   }
   .logo {
     display: grid;
     place-items: center;
     height: 40px;
-    margin-bottom: 14px;
+    margin-bottom: var(--s4);
   }
   .logo img {
     pointer-events: none;
@@ -218,13 +221,13 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 6px;
-    border-radius: var(--r-lg);
-    background: var(--well);
+    gap: var(--s1);
+    padding: var(--s1);
+    border-radius: var(--r-md);
+    background: rgba(var(--ink), 0.05);
   }
   .lists {
-    margin-top: 10px;
+    margin-top: var(--s2);
     min-height: 0;
     flex: 0 1 auto;
   }
@@ -232,7 +235,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--s1);
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: none;
@@ -265,26 +268,29 @@
   }
   button:hover {
     color: var(--text);
-  }
-  button.active {
-    color: var(--text);
     background: var(--hover);
   }
-  .item.active {
-    box-shadow: 0 0 0 2px rgba(var(--ink), 0.55);
+  /* The active place gets the accent; everything else stays neutral. */
+  button.active {
+    color: var(--accent);
+    background: var(--accent-soft);
   }
   .item.over,
   .files {
-    color: var(--text);
+    color: var(--accent);
     transform: scale(1.12);
-    box-shadow: 0 0 0 2px rgba(var(--ink), 0.9);
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .item.active .glyph {
+    background: transparent;
+    color: var(--accent);
   }
   .glyph {
     display: grid;
     place-items: center;
     width: 36px;
     height: 36px;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     background: rgba(var(--ink), 0.08);
     color: var(--text-2);
   }
@@ -296,8 +302,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 4px 0;
+    gap: var(--s1);
+    padding: var(--s1) 0;
     border-radius: var(--r-md);
     background: rgba(var(--ink), 0.04);
   }
@@ -312,6 +318,7 @@
   .add {
     width: 32px;
     height: 32px;
+    margin-top: var(--s1);
   }
   /* The profile picture sits above Settings at the bottom of the rail. */
   .me {
@@ -319,10 +326,10 @@
     border-radius: 50%;
   }
   .me + .settings {
-    margin-top: 6px;
+    margin-top: var(--s1);
   }
   .settings {
     margin-top: auto;
-    margin-bottom: 14px;
+    margin-bottom: 0;
   }
 </style>

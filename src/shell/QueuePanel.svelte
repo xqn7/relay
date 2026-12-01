@@ -166,8 +166,8 @@
   .panel {
     position: fixed;
     top: 56px;
-    right: 10px;
-    bottom: calc(var(--player-h) + 20px);
+    right: var(--gutter);
+    bottom: calc(var(--player-h) + var(--gutter) + var(--s2));
     width: 340px;
     z-index: 35;
     display: flex;
@@ -175,11 +175,16 @@
     border-radius: var(--r-lg);
     background: rgba(var(--panel), 0.7);
   }
+  @media (max-width: 960px) {
+    .panel {
+      right: var(--s4);
+    }
+  }
   header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 14px 10px 6px 18px;
+    padding: var(--s4) var(--s3) var(--s3) var(--s5);
   }
   h2 {
     margin: 0;
@@ -218,12 +223,17 @@
   }
   .item.now {
     grid-template-columns: auto 1fr;
-    padding-left: 8px;
-    background: var(--hover);
+    padding-left: var(--s2);
+    background: var(--accent-soft);
   }
   .item:hover,
   .item:focus-visible {
     background: var(--hover);
+  }
+  /* The playing row keeps the accent even under the pointer. */
+  .item.now:hover,
+  .item.now:focus-visible {
+    background: var(--accent-soft);
   }
   .lifted {
     z-index: 2;
@@ -296,7 +306,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--s2);
-    padding: 10px 12px 12px;
-    border-top: 1px solid var(--hairline);
+    padding: var(--s3) var(--s4) var(--s4);
+    border-top: 1px solid rgba(var(--ink), 0.07);
   }
 </style>

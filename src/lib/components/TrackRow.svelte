@@ -160,17 +160,18 @@
   }
   .title {
     font-size: var(--fs-md);
-    font-weight: 500;
+    font-weight: var(--w-medium);
   }
   .current .title {
-    font-weight: 650;
+    font-weight: var(--w-semi);
+    color: var(--accent);
   }
   .artist {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--s1);
     min-width: 0;
-    margin-top: 2px;
+    margin-top: var(--s1);
     font-size: var(--fs-sm);
     color: var(--text-2);
   }

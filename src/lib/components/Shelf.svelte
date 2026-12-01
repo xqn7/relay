@@ -43,10 +43,11 @@
   h2 {
     margin: 0;
     font-size: var(--fs-xl);
-    font-weight: 700;
+    font-weight: var(--w-bold);
+    letter-spacing: -0.015em;
   }
   p {
-    margin: 2px 0 0;
+    margin: var(--s1) 0 0;
     font-size: var(--fs-sm);
     color: var(--text-2);
   }
@@ -56,8 +57,9 @@
     border: 0;
     background: none;
     font-size: var(--fs-sm);
-    font-weight: 600;
+    font-weight: var(--w-semi);
     color: var(--text-2);
+    transition: color var(--t-fast) var(--ease);
   }
   .action:hover {
     color: var(--text);
@@ -66,9 +68,9 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 168px;
-    gap: 4px;
-    margin: 0 -8px;
-    padding-bottom: 6px;
+    gap: var(--s1);
+    margin: 0 calc(var(--s2) * -1);
+    padding-bottom: var(--s2);
     overflow-x: auto;
     scroll-snap-type: x proximity;
   }

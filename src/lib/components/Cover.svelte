@@ -3,7 +3,7 @@
   import type { IconName } from "../icons";
   import Icon from "./Icon.svelte";
 
-  let { src, size, radius = 6, round = false, fallback = "music" }: { src: string | null; size: number; radius?: number; round?: boolean; fallback?: IconName } =
+  let { src, size, radius = 10, round = false, fallback = "music" }: { src: string | null; size: number; radius?: number; round?: boolean; fallback?: IconName } =
     $props();
 
   let failed = $state(false);

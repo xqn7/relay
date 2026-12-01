@@ -1,7 +1,7 @@
 <script lang="ts">
   import { filledIcons, icons, type IconName } from "../icons";
 
-  let { name, size = 20, strokeWidth = 2, fill = false }: { name: IconName; size?: number; strokeWidth?: number; fill?: boolean } = $props();
+  let { name, size = 20, strokeWidth = 1.75, fill = false }: { name: IconName; size?: number; strokeWidth?: number; fill?: boolean } = $props();
   const filled = $derived(filledIcons.has(name));
 </script>
 

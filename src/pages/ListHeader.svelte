@@ -68,8 +68,8 @@
   }
   .art {
     flex: none;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-    border-radius: 12px;
+    box-shadow: var(--shadow-md);
+    border-radius: var(--r-lg);
     animation: cover-in 380ms var(--ease) both;
   }
   @keyframes cover-in {
@@ -89,7 +89,7 @@
     place-items: center;
     width: 168px;
     height: 168px;
-    border-radius: 12px;
+    border-radius: var(--r-lg);
     background: rgba(var(--ink), 0.08);
     color: rgba(var(--ink), 0.82);
   }
@@ -98,13 +98,13 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--s1);
   }
   .kind {
     font-size: var(--fs-xs);
-    font-weight: 600;
+    font-weight: var(--w-semi);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     color: var(--text-2);
   }
   h1 {
@@ -113,8 +113,8 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     font-size: var(--fs-3xl);
-    font-weight: 750;
-    letter-spacing: -0.02em;
+    font-weight: var(--w-bold);
+    letter-spacing: -0.025em;
   }
   .subtitle {
     font-size: var(--fs-md);
@@ -123,20 +123,20 @@
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 2px;
+    gap: var(--s1);
+    margin-top: var(--s1);
   }
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--s1);
     height: 24px;
-    padding: 0 9px;
+    padding: 0 var(--s3);
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-full);
     background: var(--glass-strong);
     font-size: var(--fs-xs);
-    font-weight: 600;
+    font-weight: var(--w-semi);
     color: var(--text-2);
   }
   .chip.action {
@@ -151,7 +151,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s3);
-    margin-top: 10px;
+    margin-top: var(--s3);
     flex-wrap: wrap;
   }
   .actions,

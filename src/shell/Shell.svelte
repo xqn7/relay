@@ -188,13 +188,13 @@
   main {
     position: fixed;
     top: 0;
-    left: calc(var(--sidebar-w) + 12px);
+    left: var(--sidebar-box);
     right: 0;
     bottom: 0;
     z-index: 10;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 56px 24px calc(var(--player-h) + 40px) 18px;
+    padding: 56px var(--gutter) calc(var(--player-h) + 48px) var(--gutter);
     transition: right var(--t) var(--ease);
   }
   .ghost {
@@ -212,7 +212,17 @@
     pointer-events: none;
   }
   main.with-queue {
-    right: 356px;
+    right: calc(340px + var(--gutter) * 2);
+  }
+  /* Below this the queue stops pushing the page and floats over it instead. */
+  @media (max-width: 960px) {
+    main {
+      padding-left: var(--s4);
+      padding-right: var(--s4);
+    }
+    main.with-queue {
+      right: 0;
+    }
   }
   /* Old and new page share one grid cell, so the outgoing page fades in place. */
   .pages {
