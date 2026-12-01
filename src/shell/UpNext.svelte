@@ -43,7 +43,7 @@
   .card {
     position: fixed;
     right: 18px;
-    bottom: calc(var(--player-h) + 22px);
+    bottom: calc(var(--player-h) + var(--s2));
     z-index: 45;
     display: flex;
     align-items: center;
@@ -51,7 +51,7 @@
     width: 340px;
     padding: 10px 10px 10px 10px;
     border-radius: var(--r-lg);
-    background: rgba(var(--panel), 0.6);
+    background: rgba(var(--panel), 0.82);
   }
   .text {
     flex: 1;
