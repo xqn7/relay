@@ -1,19 +1,54 @@
-# Relay
+<div align="center">
+  <img src="src-tauri/icons/128x128.png" width="76" height="76" alt="Relay logo" />
+  <h1>Relay</h1>
+  <p><strong>A small desktop music player for Windows.</strong><br />
+  One library for every stream: YouTube Music and SoundCloud in the same queue, and playlists
+  brought over from Spotify, Apple Music, Deezer, YouTube and SoundCloud.</p>
+  <p>
+    <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0a0a0b?style=flat-square" />
+    <img alt="Latest release" src="https://img.shields.io/github/v/release/xqn7/relay?style=flat-square&color=0a0a0b" />
+    <img alt="License: GPL-3.0 or later" src="https://img.shields.io/badge/license-GPL--3.0%20or%20later-0a0a0b?style=flat-square" />
+  </p>
+  <p>
+    <a href="#install">Install</a> ·
+    <a href="#getting-your-music-in">Get music in</a> ·
+    <a href="#running-your-own-server">Run it yourself</a> ·
+    <a href="#building-from-source">Build from source</a> ·
+    <a href="#data-and-privacy">Privacy</a>
+  </p>
+</div>
 
-A small desktop music player for Windows 10 and 11. Search and play from YouTube Music and
-SoundCloud in one place, mix both in the same queue and playlists, and bring your playlists over
-from Spotify, Apple Music, Deezer, YouTube and SoundCloud by pasting a link.
+---
 
 Relay plays the audio itself (no embedded web players), so it keeps playing in the background,
 has gapless playback, crossfade, an equalizer, synced lyrics, an offline song cache and a
 floating mini player. Accounts are local to your PC; nothing is sent to a Relay server, because
 there isn't one.
 
-Copyright (C) 2026 xqn7. Licensed under the GNU General Public License v3.0 or later (see
-[LICENSE](LICENSE)).
+## What it does
 
-Relay isn't made by or connected to YouTube, SoundCloud, Spotify, Apple or Deezer. It uses their
-public web pages and web APIs, which can change at any time; see [FIXING.md](FIXING.md).
+- **Search and play from two services at once.** YouTube Music and SoundCloud results sit
+  together; either can answer for the other when a source is broken.
+- **Mix both in one place.** A single queue and set of playlists can hold songs from either
+  source, plus your own files.
+- **Import real playlists.** Paste a link from Spotify, Apple Music, Deezer, YouTube or
+  SoundCloud and the songs are matched to something playable, with a report and per-song fixes
+  for what isn't.
+- **Files you already own.** Drag music and video in; they are copied, never moved or changed.
+- **Sound shaping.** Gapless playback, crossfade, loudness normalisation, a 10-band equalizer,
+  speed and pitch, per-song trims.
+- **Lyrics.** Synced lyrics that follow the song, with optional translation.
+- **Works offline.** Keep saved playlists, saved songs and the song cache on this PC for
+  listening without internet.
+- **Stays out of the way.** System media keys, a tray menu, a floating mini player and a
+  desktop lyrics window, all quiet until something needs your attention.
+- **Looks the way you want.** A dark theme with a backdrop taken from the playing album's
+  colors, and a light one.
+- **Your data is yours.** Local accounts, automatic backups to a folder you choose, and an
+  optional self-hosted server for syncing between two PCs.
+- **Optional side by side.** Discord Rich Presence and short share links for playlists.
+- **Keeps itself current.** The installer is signed for the in-app updater, which offers new
+  versions and installs them on restart.
 
 ## Install
 
@@ -27,9 +62,9 @@ Windows SmartScreen may warn on first install because the installer isn't code-s
 certificate. Click "More info" → "Run anyway".
 
 On first start Relay downloads two helper programs in the background into its own data folder,
-each checked against its published SHA-256: yt-dlp (about 24 MB download, 63 MB unpacked, plays YouTube audio) and ffmpeg
-(about 115 MB, for video files, MP3 export and waveforms). Until yt-dlp is ready, songs play from
-SoundCloud.
+each checked against its published SHA-256: yt-dlp (about 24 MB download, 63 MB unpacked, plays
+YouTube audio) and ffmpeg (about 115 MB, for video files, MP3 export and waveforms). Until
+yt-dlp is ready, songs play from SoundCloud.
 
 ## Getting your music in
 
@@ -43,7 +78,8 @@ SoundCloud.
    found or played, and why. Wrong matches are fixed per song with **Fix match**.
 
 Importing the same link again updates the playlist (new songs added, removed ones removed)
-instead of making a copy. M3U/M3U8 files are imported from the Import box ("M3U file") and exported from a playlist's menu.
+instead of making a copy. M3U/M3U8 files are imported from the Import box ("M3U file") and
+exported from a playlist's menu.
 
 Spotify playlists with more than 100 songs are read in full through Spotify's web player. If that
 ever fails, Relay imports the first 100 and says so.
@@ -170,9 +206,9 @@ npm test             # the Worker's protocol (needs `npx wrangler dev` running)
 `scripts\release.ps1 -Version 1.2.3 -Notes "What changed"` sets the version everywhere, runs the
 tests, builds the installer, signs it for the updater with the key in
 `%USERPROFILE%\.relay-keys\relay-updater.key` and writes `latest.json`, all in
-`%LOCALAPPDATA%\relay-release\` so the project folder only ever holds Relay Dev builds. Add `-Publish` to push
-and create the GitHub release. The private key is never part of the repository; its public half
-is `PUBLIC_KEY` in `src-tauri/src/updater.rs`.
+`%LOCALAPPDATA%\relay-release\` so the project folder only ever holds Relay Dev builds. Add
+`-Publish` to push and create the GitHub release. The private key is never part of the
+repository; its public half is `PUBLIC_KEY` in `src-tauri/src/updater.rs`.
 
 ## How it's put together
 
@@ -188,6 +224,15 @@ is `PUBLIC_KEY` in `src-tauri/src/updater.rs`.
 - Everything is stored in one SQLite database in `%APPDATA%\app.relay.player`; songs, covers and
   helper programs in `%LOCALAPPDATA%\app.relay.player`.
 
+```
+├── src/          Svelte 5 app: pages, shell, shared components, stores
+├── src-tauri/    Rust: streaming, SQLite, matching, every service reader
+├── server/       Relay Online: Cloudflare Worker, D1 migrations, tests
+├── scripts/      release and publish scripts
+├── docs/open/    the page that hands shared playlist links to the app
+└── index.html    the window itself (overlay.html is the mini player and lyrics)
+```
+
 ## Data and privacy
 
 Accounts, passwords (Argon2id hashes), playlists, history and settings stay on your PC. Relay
@@ -199,3 +244,11 @@ optional; its cookies are kept in Windows Credential Manager.
 With Relay Online turned on, the server knows your username, the friends you added, the song
 you are playing (only while "Show what I play" is on) and an encrypted blob of your library it
 can't read. The blob's key comes from your password and never leaves the PC.
+
+## License
+
+Copyright (C) 2026 xqn7. Licensed under the GNU General Public License v3.0 or later —
+see [LICENSE](LICENSE).
+
+Relay isn't made by or connected to YouTube, SoundCloud, Spotify, Apple or Deezer. It uses their
+public web pages and web APIs, which can change at any time; see [FIXING.md](FIXING.md).
