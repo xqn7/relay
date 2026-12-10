@@ -71,11 +71,9 @@
 <style>
   .range-panel {
     position: fixed;
-    /* Centred on the bar itself: half the window plus half the sidebar's width. */
-    left: 50%;
-    transform: translateX(calc(-50% + var(--sidebar-box) / 2));
-    /* Kissing the strip's top edge, the way it sat on the floating card. */
-    bottom: calc(var(--player-h) + var(--s2));
+    left: calc(var(--sidebar-w) + 12px + 50%);
+    transform: translateX(calc(-50% - (var(--sidebar-w) + 22px) / 2));
+    bottom: calc(var(--player-h) + 26px);
     z-index: 60;
     display: flex;
     align-items: center;

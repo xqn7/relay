@@ -235,9 +235,7 @@ textarea {
 }
 
 .glass {
-  /* Frosted, but pressed down: 0.8 reads as a solid surface with a haze of colour,
-     not as text stacked in layers. */
-  background: rgba(var(--panel), 0.8);
+  background: rgba(var(--panel), 0.6);
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
   border: 1px solid rgba(var(--ink), 0.07);
