@@ -151,7 +151,7 @@
     grid-template-columns: 240px 1fr;
     overflow: hidden;
     border-radius: var(--r-lg);
-    background: rgba(var(--panel), 0.86);
+    background: rgba(var(--panel), 0.72);
     box-shadow: var(--shadow-lg);
   }
   aside {

@@ -29,9 +29,8 @@
   .toasts {
     position: fixed;
     left: 50%;
-    bottom: calc(var(--player-h) + var(--s2));
-    /* Over the content area, which the strip and the sidebar now share the edges of. */
-    transform: translateX(calc(-50% + var(--sidebar-box) / 2));
+    bottom: calc(var(--player-h) + 28px);
+    transform: translateX(-50%);
     z-index: 80;
     display: flex;
     flex-direction: column;
@@ -48,7 +47,7 @@
     padding: 10px 16px;
     overflow: hidden;
     border-radius: var(--r-md);
-    background: rgba(var(--panel), 0.88);
+    background: rgba(var(--panel), 0.72);
     font-size: var(--fs-sm);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
   }

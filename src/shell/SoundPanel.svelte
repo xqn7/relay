@@ -33,14 +33,12 @@
 <style>
   .sound-panel {
     position: fixed;
-    right: var(--gutter);
-    bottom: calc(var(--player-h) + var(--s2));
+    right: 10px;
+    bottom: calc(var(--player-h) + 20px);
     z-index: 41;
     width: 400px;
     padding: var(--s4);
     border-radius: var(--r-lg);
-    /* Equalizer over the queue: fully opaque, so columns never stack. */
-    background: rgb(var(--panel));
   }
   .device {
     display: flex;

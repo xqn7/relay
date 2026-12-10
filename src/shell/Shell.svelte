@@ -194,7 +194,7 @@
     z-index: 10;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 56px var(--gutter) calc(var(--player-h) + var(--gutter)) var(--gutter);
+    padding: 56px var(--gutter) calc(var(--player-h) + 48px) var(--gutter);
     transition: right var(--t) var(--ease);
   }
   .ghost {
