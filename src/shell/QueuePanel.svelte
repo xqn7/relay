@@ -167,14 +167,13 @@
     position: fixed;
     top: 56px;
     right: var(--gutter);
-    bottom: calc(var(--player-h) + var(--s2));
+    bottom: calc(var(--player-h) + var(--gutter) + var(--s2));
     width: 340px;
     z-index: 35;
     display: flex;
     flex-direction: column;
     border-radius: var(--r-lg);
-    /* Dense, not cloudy: the library behind it stays out of sight. */
-    background: rgba(var(--panel), 0.96);
+    background: rgba(var(--panel), 0.7);
   }
   @media (max-width: 960px) {
     .panel {
@@ -225,16 +224,16 @@
   .item.now {
     grid-template-columns: auto 1fr;
     padding-left: var(--s2);
-    background: rgba(var(--ink), 0.1);
+    background: var(--accent-soft);
   }
   .item:hover,
   .item:focus-visible {
     background: var(--hover);
   }
-  /* The playing row keeps its tint even under the pointer. */
+  /* The playing row keeps the accent even under the pointer. */
   .item.now:hover,
   .item.now:focus-visible {
-    background: rgba(var(--ink), 0.1);
+    background: var(--accent-soft);
   }
   .lifted {
     z-index: 2;
