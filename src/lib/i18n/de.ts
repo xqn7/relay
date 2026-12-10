@@ -1246,6 +1246,7 @@ export const de: Record<Key, string> = {
   "online.unavailableDesc": "Dieser Build kennt keinen Relay-Online-Server. Trage unten einen eigenen ein.",
   "online.account": "Online-Konto",
   "online.accountDesc": "Ein Name, den deine Freunde hinzufügen können. Dein Passwort bleibt auf diesem PC.",
+  "online.pendingHint": "Der Name, den du bei der Einrichtung gewählt hast: dein Relay-Passwort reicht — „Anlegen“ legt das Konto an, „Anmelden“, falls es schon existiert.",
   "online.yourName": "Dein Name",
   "online.yourNameDesc": "Freunde fügen dich als {name} hinzu.",
   "online.username": "Benutzername",

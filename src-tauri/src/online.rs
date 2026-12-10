@@ -152,6 +152,22 @@ fn sync_setting(account: &str) -> String {
 fn activity_setting(account: &str) -> String {
     format!("online.activity.{account}")
 }
+fn pending_setting(account: &str) -> String {
+    format!("online.pending.{account}")
+}
+
+/// The name picked at sign-up while the online account itself could not be made yet.
+pub fn pending(db: &crate::db::Db, account: &str) -> Option<String> {
+    db.device_get(&pending_setting(account)).ok().flatten()
+}
+
+/// Keeps that name so Settings prefills it instead of asking for it a second time.
+pub fn keep_pending(state: &AppState, account: &str, name: &str) {
+    let name = name.trim();
+    if !name.is_empty() {
+        let _ = state.db.device_set(&pending_setting(account), name);
+    }
+}
 
 /// The username linked to a local account, if any.
 pub fn username(db: &crate::db::Db, account: &str) -> Option<String> {
@@ -167,6 +183,8 @@ fn remember(state: &AppState, account: &str, username: &str, token: &str, key: &
     crate::secrets::set(&token_name(account), token)?;
     crate::secrets::set(&key_name(account), &hex(key))?;
     state.db.device_set(&user_setting(account), username)?;
+    // The name is real now; the sign-up copy of it is no longer needed.
+    let _ = state.db.device_delete(&pending_setting(account));
     Ok(())
 }
 
@@ -249,6 +267,8 @@ async fn call_as(state: &AppState, account: &str, method: Method, path: &str, bo
 pub struct Status {
     pub available: bool,
     pub username: Option<String>,
+    /// The name chosen at sign-up when the online account could not be made yet.
+    pub pending: Option<String>,
     pub sync_on: bool,
     /// The address in use (a server of the user's own, or the one this build knows).
     pub server: Option<String>,
@@ -265,6 +285,7 @@ pub fn status(state: &AppState, account: &str) -> Status {
     Status {
         available: available(&state.db),
         username: username(&state.db, account),
+        pending: pending(&state.db, account),
         sync_on: sync_on(&state.db, account),
         server: configured(&state.db),
         synced_at: synced_at(state, account),

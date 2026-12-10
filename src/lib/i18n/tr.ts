@@ -1233,6 +1233,7 @@ export const tr: Record<Key, string> = {
   "online.unavailableDesc": "Bu sürüm hiçbir Relay Online sunucusunu bilmiyor. Aşağıya kendi sunucunu yaz.",
   "online.account": "Çevrimiçi hesap",
   "online.accountDesc": "Arkadaşların ekleyebileceği bir ad. Şifren bu bilgisayarda kalır.",
+  "online.pendingHint": "Relay kurulumunda seçtiğin ad: Relay şifren yeterli — “Oluştur” hesabı oluşturur, zaten varsa “Oturum aç”.",
   "online.yourName": "Adın",
   "online.yourNameDesc": "Arkadaşların seni {name} olarak ekler.",
   "online.username": "Kullanıcı adı",

@@ -27,12 +27,13 @@
 
 <Dialog title={d.title} width={400} onclose={() => dialogs.close()}>
   {#if d.kind === "prompt"}
+    {#if d.body}<p>{d.body}</p>{/if}
     <form
       onsubmit={(e) => {
         e.preventDefault();
         confirm();
       }}>
-      <Field label={d.label} bind:value autofocus />
+      <Field label={d.label} type={d.type ?? "text"} bind:value autofocus />
     </form>
   {:else}
     <p>{d.body}</p>
@@ -49,5 +50,8 @@
     font-size: var(--fs-sm);
     color: var(--text-2);
     line-height: 1.5;
+  }
+  p + form {
+    margin-top: 12px;
   }
 </style>

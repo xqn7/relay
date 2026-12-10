@@ -95,11 +95,19 @@ pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, pas
     let created = blocking(move || accounts::create(&db, &email, &pw, keep)).await?;
     // The online account is a bonus: when the server doesn't answer, the local account stays
     // and the username can be made later in Settings → Online.
+    let mut linked = false;
     if online_ready && online_error.is_none() {
-        if let Err(e) = crate::online::register(&state, &created.account.id, &username, &password).await {
-            crate::online::forget(&state, &created.account.id);
-            online_error = Some(e.code.to_string());
+        match crate::online::register(&state, &created.account.id, &username, &password).await {
+            Ok(_) => linked = true,
+            Err(e) => {
+                crate::online::forget(&state, &created.account.id);
+                online_error = Some(e.code.to_string());
+            }
         }
+    }
+    // The name chosen here stays chosen: Settings prefills it instead of asking twice.
+    if !username.is_empty() && !linked {
+        crate::online::keep_pending(&state, &created.account.id, &username);
     }
     set_current(&state, Some(created.account.clone()));
     Ok(SignUp { account: created.account, recovery_key: created.recovery_key, online_error })
