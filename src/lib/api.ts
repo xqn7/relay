@@ -366,6 +366,8 @@ export interface OnlineStatus {
   available: boolean;
   /** The username friends add, when this account has one. */
   username: string | null;
+  /** The name chosen at sign-up when the online account could not be made yet. */
+  pending: string | null;
   /** Whether the library is synced. */
   syncOn: boolean;
   /** The server in use (the user's own, or the one this build knows). */

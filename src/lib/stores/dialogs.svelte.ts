@@ -2,7 +2,18 @@
 import type { HardwareInfo, Skipped, Track, UpdateInfo } from "../api";
 
 export type Dialog =
-  | { kind: "prompt"; title: string; label: string; value: string; confirm: string; onConfirm: (value: string) => void }
+  | {
+      kind: "prompt";
+      title: string;
+      label: string;
+      value: string;
+      confirm: string;
+      /** An extra sentence under the title, e.g. what confirming destroys. */
+      body?: string;
+      /** A password field rather than a plain one. */
+      type?: "password";
+      onConfirm: (value: string) => void;
+    }
   | { kind: "confirm"; title: string; body: string; confirm: string; onConfirm: () => void }
   | { kind: "import"; url?: string }
   | { kind: "importLiked" }

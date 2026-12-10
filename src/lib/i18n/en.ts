@@ -1245,6 +1245,7 @@ export const en = {
   "online.unavailableDesc": "This build doesn't know a Relay Online server. Point Relay at one of your own below.",
   "online.account": "Online account",
   "online.accountDesc": "A name your friends can add. Your password stays on this PC.",
+  "online.pendingHint": "The name you chose when Relay was set up: your Relay password finishes it — Create makes the account, Sign in if one already exists.",
   "online.yourName": "Your name",
   "online.yourNameDesc": "Friends add you as {name}.",
   "online.username": "Username",

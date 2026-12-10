@@ -23,6 +23,15 @@
   let activityError = $state("");
 
   const username = $derived(online.status?.username ?? null);
+  /** The name chosen at sign-up, until the online account exists. */
+  const pending = $derived(online.status?.pending ?? null);
+  /** Filled in once when the status arrives, so the field stays editable after. */
+  let named = $state(false);
+  $effect(() => {
+    if (named || !pending) return;
+    if (!user) user = pending;
+    named = true;
+  });
 
   function accountErrorText(e: unknown): string {
     const code = isAppError(e) ? e.code : "";
@@ -75,19 +84,23 @@
   }
 
   function deleteAccount() {
+    // The password field is part of the sign-in form only, so ask for it here: deleting
+    // needs the Relay password, and this card has no error line of its own.
     dialogs.open({
-      kind: "confirm",
+      kind: "prompt",
       title: t("online.deleteTitle"),
       body: t("online.deleteBody"),
+      label: t("auth.password"),
+      value: "",
+      type: "password",
       confirm: t("online.delete"),
-      onConfirm: async () => {
+      onConfirm: async (pw) => {
         try {
-          await api.onlineDelete(password);
-          password = "";
+          await api.onlineDelete(pw);
           await online.load();
           ui.toast(t("online.deleted"), "check");
         } catch (e) {
-          accountError = accountErrorText(e);
+          ui.toast(accountErrorText(e), "alert");
         }
       },
     });
@@ -184,8 +197,12 @@
 
   async function copyRoomCode() {
     if (!online.room.code) return;
-    await navigator.clipboard.writeText(online.room.code);
-    ui.toast(t("online.roomCodeCopied"), "check");
+    try {
+      await navigator.clipboard.writeText(online.room.code);
+      ui.toast(t("online.roomCodeCopied"), "check");
+    } catch {
+      ui.toast(t("error.generic"), "alert");
+    }
   }
 
   // ---- server ----
@@ -240,7 +257,7 @@
         </SettingRow>
       {:else}
         <div class="form">
-          <p class="desc">{t("online.accountDesc")}</p>
+          <p class="desc">{t("online.accountDesc")}{#if pending} {t("online.pendingHint")}{/if}</p>
           <Field label={t("online.username")} bind:value={user} placeholder={t("online.usernamePlaceholder")} error={accountError} />
           <Field label={t("auth.password")} type="password" bind:value={password} autocomplete="current-password" />
           <div class="actions">
