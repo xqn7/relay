@@ -274,6 +274,7 @@ export const it: Record<Key, string> = {
   "importLiked.export2": "Richiedi «Dati dell'account». Spotify ti invia uno zip via email, di solito entro pochi giorni.",
   "importLiked.export3": "Estrailo e scegli YourLibrary.json.",
   "importLiked.exportHint": "L'esportazione non contiene la durata dei brani, quindi si usano solo titolo e artista.",
+  "importLiked.exportNote": "YourLibrary.json elenca ciò che era salvato il giorno della richiesta: se non è nello zip, nessun brano era salvato su quell'account, usa quindi la scheda «Incolla i link».",
   "importLiked.importLinks": "Importa brani",
   "importLiked.chooseFile": "Scegli YourLibrary.json",
   "importLiked.open": "Apri Brani che ti piacciono",

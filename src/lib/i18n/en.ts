@@ -284,6 +284,7 @@ export const en = {
   "importLiked.export2": "Request “Account data”. Spotify emails you a zip file, usually within a few days.",
   "importLiked.export3": "Unzip it and choose YourLibrary.json.",
   "importLiked.exportHint": "The export has no song lengths, so matching uses only title and artist.",
+  "importLiked.exportNote": "YourLibrary.json lists what was saved on the day you asked - if that file is not in the zip, nothing was saved on that account, so use the “Paste song links” tab instead.",
   "importLiked.importLinks": "Import songs",
   "importLiked.chooseFile": "Choose YourLibrary.json",
   "importLiked.open": "Open Liked Songs",

@@ -87,7 +87,7 @@
         <li>{t("importLiked.export2")}</li>
         <li>{t("importLiked.export3")}</li>
       </ol>
-      <p class="hint">{t("importLiked.exportHint")}</p>
+      <p class="hint">{t("importLiked.exportHint")} {t("importLiked.exportNote")}</p>
     {/if}
     {#if error}<p class="error"><Icon name="alert" size={15} />{error}</p>{/if}
   {:else if job}

@@ -285,6 +285,7 @@ export const de: Record<Key, string> = {
   "importLiked.export2": "Fordere „Kontodaten“ an. Spotify schickt dir meist innerhalb weniger Tage eine ZIP-Datei.",
   "importLiked.export3": "Entpacke sie und wähle YourLibrary.json.",
   "importLiked.exportHint": "Der Export enthält keine Songlängen, daher nutzt die Zuordnung nur Titel und Künstler.",
+  "importLiked.exportNote": "YourLibrary.json zeigt, was am Tag deiner Anfrage gespeichert war - ist die Datei nicht im Zip, war auf dem Konto nichts gespeichert; nutze dann den Tab „Songlinks einfügen“.",
   "importLiked.importLinks": "Songs importieren",
   "importLiked.chooseFile": "YourLibrary.json wählen",
   "importLiked.open": "Lieblingssongs öffnen",
