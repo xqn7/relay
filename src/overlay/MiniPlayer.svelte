@@ -199,8 +199,8 @@
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: var(--primary);
-    color: var(--on-primary);
+    background: var(--accent);
+    color: var(--accent-contrast);
     transition: transform var(--t-fast) var(--ease), filter var(--t-fast) var(--ease);
   }
   .play:hover:not(:disabled) {

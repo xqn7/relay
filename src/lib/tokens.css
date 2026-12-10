@@ -57,8 +57,7 @@
   --toggle-on: rgba(255, 255, 255, 0.42);
   --knob: #ffffff;
   --field: rgba(0, 0, 0, 0.42);
-  /* The one accent. It marks the place you are in and the song that is playing;
-     transport controls and toggles stay neutral. */
+  /* The one accent in the app: play controls and active states, nothing else. */
   --accent-rgb: 250, 45, 72;
   --accent: #fa2d48;
   --accent-contrast: #ffffff;
@@ -145,9 +144,9 @@
   --t: 160ms;
   --t-page: 180ms;
 
-  --sidebar-w: 200px;
-  --sidebar-box: 216px; /* --sidebar-w + 16 */
-  --player-h: 76px;
+  --sidebar-w: 56px;
+  --sidebar-box: 72px; /* --sidebar-w + 16 */
+  --player-h: 64px;
   --gutter: 24px; /* page padding, the bar's inset and the queue's inset */
 }
 
