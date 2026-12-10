@@ -274,6 +274,7 @@ export const tr: Record<Key, string> = {
   "importLiked.export2": "“Hesap verileri”ni iste. Spotify sana genelde birkaç gün içinde e-postayla bir zip dosyası gönderir.",
   "importLiked.export3": "Zip'i aç ve YourLibrary.json dosyasını seç.",
   "importLiked.exportHint": "Dışa aktarımda şarkı süreleri olmadığından eşleştirme yalnızca başlık ve sanatçıya göre yapılır.",
+  "importLiked.exportNote": "YourLibrary.json, talep gününde kaydedilenleri listeler - zip'te yoksa o hesapta kaydedilen hiçbir şey yoktur, bunun yerine “Şarkı bağlantılarını yapıştır” sekmesini kullan.",
   "importLiked.importLinks": "Şarkıları içe aktar",
   "importLiked.chooseFile": "YourLibrary.json seç",
   "importLiked.open": "Beğenilen Şarkılar'ı aç",
