@@ -3,6 +3,7 @@
 use crate::accounts::{self, Account};
 use crate::error::{AppError, AppResult};
 use crate::media::NowPlaying;
+use crate::online;
 use crate::sources::{Quality, SearchKind, SearchResults, Source, Track, SOUNDCLOUD, YOUTUBE};
 use crate::streams;
 use crate::util::{now_secs, uuid_v4};
@@ -93,21 +94,25 @@ pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, pas
     let db = state.db.clone();
     let pw = password.clone();
     let created = blocking(move || accounts::create(&db, &email, &pw, keep)).await?;
-    // The online account is a bonus: when the server doesn't answer, the local account stays
-    // and the username can be made later in Settings → Online.
-    let mut linked = false;
+    // The online account is the local one continued: the name (the one chosen here, or the
+    // email prefix) and the keys derived from the password are saved first, so that when a
+    // server doesn't answer now, Relay makes the account itself at the next start.
+    let online_name = if crate::online::valid_username(&username) {
+        username.clone()
+    } else {
+        crate::online::derived_name(&created.account.display_name).unwrap_or_default()
+    };
+    if !online_name.is_empty() {
+        crate::online::prepare(&state, &created.account.id, &online_name, &password).await;
+    }
     if online_ready && online_error.is_none() {
         match crate::online::register(&state, &created.account.id, &username, &password).await {
-            Ok(_) => linked = true,
+            Ok(_) => crate::online::clear_pending(&state, &created.account.id),
             Err(e) => {
                 crate::online::forget(&state, &created.account.id);
                 online_error = Some(e.code.to_string());
             }
         }
-    }
-    // The name chosen here stays chosen: Settings prefills it instead of asking twice.
-    if !username.is_empty() && !linked {
-        crate::online::keep_pending(&state, &created.account.id, &username);
     }
     set_current(&state, Some(created.account.clone()));
     Ok(SignUp { account: created.account, recovery_key: created.recovery_key, online_error })
@@ -116,8 +121,23 @@ pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, pas
 #[tauri::command]
 pub async fn sign_in(state: St<'_>, email: String, password: String, keep: bool) -> AppResult<Account> {
     let db = state.db.clone();
-    let account = blocking(move || accounts::sign_in(&db, &email, &password, keep)).await?;
+    let pw = password.clone();
+    let account = blocking(move || accounts::sign_in(&db, &email, &pw, keep)).await?;
     state.lock.set_locked(false);
+    // A sign-in hands over the password once more: an account without an online name yet
+    // (made before the two were the same thing) gets one from the email prefix, saved for
+    // when the server answers.
+    let check = state.db.clone();
+    if online::available(&state.db)
+        && online::username(&check, &account.id).is_none()
+        && online::pending(&check, &account.id).is_none()
+    {
+        if let Some(name) = online::derived_name(&account.display_name) {
+            online::prepare(state.inner(), &account.id, &name, &password).await;
+            let (s, id) = (state.inner().clone(), account.id.clone());
+            tauri::async_runtime::spawn(async move { let _ = online::finish_pending(&s, &id).await; });
+        }
+    }
     set_current(&state, Some(account.clone()));
     Ok(account)
 }
@@ -125,8 +145,13 @@ pub async fn sign_in(state: St<'_>, email: String, password: String, keep: bool)
 #[tauri::command]
 pub async fn reset_password(state: St<'_>, email: String, recovery_key: String, new_password: String) -> AppResult<Account> {
     let db = state.db.clone();
-    let account = blocking(move || accounts::reset_password(&db, &email, &recovery_key, &new_password)).await?;
+    let new_pw = new_password.clone();
+    let account = blocking(move || accounts::reset_password(&db, &email, &recovery_key, &new_pw)).await?;
     state.lock.set_locked(false);
+    // The saved online keys came from the old password; remaking the password remakes them.
+    if let Some(name) = online::pending(&state.db, &account.id) {
+        online::prepare(state.inner(), &account.id, &name, &new_password).await;
+    }
     set_current(&state, Some(account.clone()));
     Ok(account)
 }
@@ -377,7 +402,13 @@ pub async fn account_change_password(state: St<'_>, current_password: String, ne
         crate::online::change_password(state.inner(), &id, &current_password, &new_password).await?;
     }
     let db = state.db.clone();
-    blocking(move || accounts::change_password(&db, &id, &current_password, &new_password)).await
+    let (cur, new_pw, id2) = (current_password.clone(), new_password.clone(), id.clone());
+    blocking(move || accounts::change_password(&db, &id2, &cur, &new_pw)).await?;
+    // The saved online keys came from the old password; remake them with the new one.
+    if let Some(name) = online::pending(&state.db, &id) {
+        online::prepare(state.inner(), &id, &name, &new_password).await;
+    }
+    Ok(())
 }
 
 #[tauri::command]

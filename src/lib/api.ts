@@ -650,6 +650,7 @@ export const api = {
   onlineStatus: () => invoke<OnlineStatus>("online_status"),
   onlineUsernameFree: (username: string) => invoke<boolean>("online_username_free", { username }),
   onlineRegister: (username: string, password: string) => invoke<string>("online_register", { username, password }),
+  onlineFinish: (password: string) => invoke<string>("online_finish", { password }),
   onlineSignIn: (username: string, password: string) => invoke<string>("online_sign_in", { username, password }),
   onlineSignOut: () => invoke<void>("online_sign_out"),
   onlineDelete: (password: string) => invoke<void>("online_delete", { password }),

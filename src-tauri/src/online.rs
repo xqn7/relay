@@ -155,17 +155,84 @@ fn activity_setting(account: &str) -> String {
 fn pending_setting(account: &str) -> String {
     format!("online.pending.{account}")
 }
+/// The keys made from the password at sign-up, kept for finishing the account later.
+fn pending_secret(account: &str) -> String {
+    format!("online.{account}.pending")
+}
 
 /// The name picked at sign-up while the online account itself could not be made yet.
 pub fn pending(db: &crate::db::Db, account: &str) -> Option<String> {
     db.device_get(&pending_setting(account)).ok().flatten()
 }
 
-/// Keeps that name so Settings prefills it instead of asking for it a second time.
-pub fn keep_pending(state: &AppState, account: &str, name: &str) {
+/// The name to use when none was chosen: the email prefix, cleaned to what the server
+/// accepts.
+pub fn derived_name(display: &str) -> Option<String> {
+    let n: String = display
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.')
+        .collect();
+    let n = n.trim_matches(|c: char| !c.is_ascii_alphanumeric()).to_string();
+    valid_username(&n).then_some(n)
+}
+
+/// Saves what finishing the online account later needs: the name and the two keys
+/// derived from the password. They wait in the Credential Manager (where the session
+/// token lives anyway) until the server can be reached; the password itself is never
+/// kept on disk.
+pub async fn prepare(state: &AppState, account: &str, name: &str, password: &str) {
     let name = name.trim();
-    if !name.is_empty() {
-        let _ = state.db.device_set(&pending_setting(account), name);
+    let Ok((auth, key)) = keys(name, password).await else { return };
+    let _ = crate::secrets::set(&pending_secret(account), &format!("{auth}:{}", hex(&key)));
+    let _ = state.db.device_set(&pending_setting(account), name);
+}
+
+/// Scrapes a saved account: gone when the username is real now, kept for the next
+/// attempt otherwise.
+pub fn clear_pending(state: &AppState, account: &str) {
+    crate::secrets::delete(&pending_secret(account));
+    let _ = state.db.device_delete(&pending_setting(account));
+}
+
+/// Creates the saved online account when the server answers. Called at start and when a
+/// server address is set, so sign-up never has to wait for one.
+pub async fn finish_pending(state: &AppState, account: &str) -> Option<String> {
+    if username(&state.db, account).is_some() {
+        clear_pending(state, account);
+        return None;
+    }
+    let name = pending(&state.db, account)?;
+    let stored = crate::secrets::get(&pending_secret(account))?;
+    let (auth, key) = stored.split_once(':')?;
+    let key = unhex(key)?;
+    match register_with(state, account, &name, auth, key.try_into().ok()?).await {
+        Ok(shown) => {
+            clear_pending(state, account);
+            Some(shown)
+        }
+        // The name and keys stay saved for the next start, or for when a server is set.
+        Err(_) => None,
+    }
+}
+
+/// Tries the saved account of everyone who has one: after a start or a new server address.
+pub async fn finish_all(state: Arc<AppState>) {
+    let pending_of = |db: &crate::db::Db| -> Vec<String> {
+        db.device_keys("online.pending.").unwrap_or_default().iter().filter_map(|k| k.strip_prefix("online.pending.").map(str::to_string)).collect()
+    };
+    for account in pending_of(&state.db) {
+        let _ = finish_pending(&state, &account).await;
+    }
+}
+
+/// At start: the account in use gets its saved online name made when the server answers.
+pub async fn link_on_start(state: Arc<AppState>) {
+    if !available(&state.db) {
+        return;
+    }
+    if let Ok(account) = crate::commands::current(&state) {
+        let _ = finish_pending(&state, &account.id).await;
     }
 }
 
@@ -307,9 +374,14 @@ pub async fn register(state: &AppState, account: &str, name: &str, password: &st
     }
     let name = name.trim().to_string();
     let (auth, key) = keys(&name, password).await?;
+    register_with(state, account, &name, &auth, key).await
+}
+
+/// Registers with keys already made (saved at sign-up). The password is never needed here.
+async fn register_with(state: &AppState, account: &str, name: &str, auth: &str, key: [u8; 32]) -> AppResult<String> {
     let r = call(state, Method::POST, "/v1/account/register", None, Some(json!({ "username": name, "authKey": auth }))).await?;
     let token = r["token"].as_str().ok_or_else(|| AppError::new("bad_response", "no token"))?;
-    let shown = r["username"].as_str().unwrap_or(&name).to_string();
+    let shown = r["username"].as_str().unwrap_or(name).to_string();
     remember(state, account, &shown, token, &key)?;
     Ok(shown)
 }
@@ -338,11 +410,14 @@ pub async fn sign_out(state: &AppState, account: &str) {
         let _ = call(state, Method::POST, "/v1/account/logout", Some(&t), None).await;
     }
     forget(state, account);
+    // A deliberate sign-out stays: the saved keys go too, so start-up doesn't undo it.
+    clear_pending(state, account);
 }
 
 pub async fn delete_account(state: &AppState, account: &str) -> AppResult<()> {
     call_as(state, account, Method::DELETE, "/v1/account", None).await?;
     forget(state, account);
+    clear_pending(state, account);
     Ok(())
 }
 

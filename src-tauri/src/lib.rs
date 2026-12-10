@@ -312,6 +312,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             backup::watch(&state);
             check_ytdlp(&state).await;
             online::ping(&state);
+            // Whatever sign-up saved while no server answered is made now.
+            online::link_on_start(state.clone()).await;
             // ffmpeg a minute in, so the first video import or MP3 export doesn't wait for it.
             tokio::time::sleep(FFMPEG_PREFETCH_DELAY).await;
             if state.net.online() && !desktop::is_game(&state) {
@@ -448,6 +450,7 @@ pub fn run() {
             online_commands::online_status,
             online_commands::online_username_free,
             online_commands::online_register,
+            online_commands::online_finish,
             online_commands::online_sign_in,
             online_commands::online_sign_out,
             online_commands::online_delete,

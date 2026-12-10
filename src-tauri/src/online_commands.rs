@@ -27,7 +27,13 @@ pub fn online_server(state: St) -> Server {
 /// Points Relay at a server of the user's own (or back to the one this build knows).
 #[tauri::command]
 pub fn online_server_set(state: St, url: Option<String>) -> AppResult<()> {
-    online::set_address(&state, url.as_deref())
+    online::set_address(&state, url.as_deref())?;
+    // A server that just appeared finishes whatever sign-up saved for it.
+    if online::available(&state.db) {
+        let s = state.inner().clone();
+        tauri::async_runtime::spawn(async move { online::finish_all(s).await });
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -48,6 +54,23 @@ pub async fn online_register(state: St<'_>, username: String, password: String) 
     let id = current(&state)?.id;
     check_password(&state, &id, &password).await?;
     let name = online::register(&state, &id, &username, &password).await?;
+    online::sync_soon(state.inner(), &id);
+    Ok(name)
+}
+
+/// Finishes the online account with the password typed here, for an account made before
+/// the two were linked: the name comes from sign-up, or from the email prefix.
+#[tauri::command]
+pub async fn online_finish(state: St<'_>, password: String) -> AppResult<String> {
+    let account = current(&state)?;
+    let id = account.id;
+    check_password(&state, &id, &password).await?;
+    let name = match online::pending(&state.db, &id) {
+        Some(n) => n,
+        None => online::derived_name(&account.display_name).ok_or_else(|| AppError::new("bad_username", ""))?,
+    };
+    online::register(&state, &id, &name, &password).await?;
+    online::clear_pending(state.inner(), &id);
     online::sync_soon(state.inner(), &id);
     Ok(name)
 }

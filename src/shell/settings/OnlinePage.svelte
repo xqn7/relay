@@ -16,22 +16,17 @@
   let { visible }: { visible: (label: Key, desc: Key) => boolean } = $props();
 
   // ---- account ----
-  let user = $state("");
+  // There is no form here on purpose: the name and password from the sign-in that opens
+  // Relay make the online account. Only the password is asked back, and only for accounts
+  // that made the two accounts before they were one thing.
   let password = $state("");
   let accountError = $state("");
   let accountBusy = $state(false);
   let activityError = $state("");
 
   const username = $derived(online.status?.username ?? null);
-  /** The name chosen at sign-up, until the online account exists. */
+  /** The name sign-up saved for automatic connecting, until the online account exists. */
   const pending = $derived(online.status?.pending ?? null);
-  /** Filled in once when the status arrives, so the field stays editable after. */
-  let named = $state(false);
-  $effect(() => {
-    if (named || !pending) return;
-    if (!user) user = pending;
-    named = true;
-  });
 
   function accountErrorText(e: unknown): string {
     const code = isAppError(e) ? e.code : "";
@@ -45,31 +40,14 @@
     return t("error.generic");
   }
 
-  async function createAccount() {
+  async function finishAccount() {
     accountError = "";
     accountBusy = true;
     try {
-      const name = await api.onlineRegister(user.trim(), password);
+      const name = await api.onlineFinish(password);
       password = "";
-      user = "";
       await online.load();
       ui.toast(t("online.created", { name }), "check");
-    } catch (e) {
-      accountError = accountErrorText(e);
-    } finally {
-      accountBusy = false;
-    }
-  }
-
-  async function signIn() {
-    accountError = "";
-    accountBusy = true;
-    try {
-      const name = await api.onlineSignIn(user.trim(), password);
-      password = "";
-      user = "";
-      await online.load();
-      ui.toast(t("online.signedInAs", { name }), "check");
     } catch (e) {
       accountError = accountErrorText(e);
     } finally {
@@ -257,14 +235,16 @@
         </SettingRow>
       {:else}
         <div class="form">
-          <p class="desc">{t("online.accountDesc")}{#if pending} {t("online.pendingHint")}{/if}</p>
-          <Field label={t("online.username")} bind:value={user} placeholder={t("online.usernamePlaceholder")} error={accountError} />
-          <Field label={t("auth.password")} type="password" bind:value={password} autocomplete="current-password" />
-          <div class="actions">
-            <Button variant="secondary" busy={accountBusy} disabled={!user.trim() || !password} onclick={signIn}>{t("online.signIn")}</Button>
-            <Button variant="primary" busy={accountBusy} disabled={!user.trim() || !password} onclick={createAccount}>{t("online.create")}</Button>
-          </div>
-          {#if accountError}<p class="error"><Icon name="alert" size={14} />{accountError}</p>{/if}
+          <p class="desc">{t("online.autoNote")}</p>
+          {#if pending}
+            <p class="desc connecting"><Icon name="cloud" size={14} />{t("online.connectingAs", { name: pending })}</p>
+          {:else}
+            <Field label={t("auth.password")} type="password" bind:value={password} autocomplete="current-password" error={accountError} />
+            <div class="actions">
+              <Button variant="primary" busy={accountBusy} disabled={!password} onclick={finishAccount}>{t("online.finish")}</Button>
+            </div>
+          {/if}
+          {#if accountError && pending}<p class="error"><Icon name="alert" size={14} />{accountError}</p>{/if}
         </div>
       {/if}
     </div>
@@ -402,6 +382,12 @@
     display: grid;
     gap: 12px;
     padding: 16px;
+  }
+  .connecting {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-1);
   }
   .desc {
     margin: 0;
