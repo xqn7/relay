@@ -292,6 +292,7 @@ fn server_code(code: &str) -> &'static str {
         "username_taken" => "username_taken",
         "bad_username" => "bad_username",
         "wrong_login" => "wrong_login",
+        "wrong_code" => "wrong_recovery_key",
         "too_many_tries" => "too_many_tries",
         "no_user" => "no_user",
         "self" => "self_friend",
