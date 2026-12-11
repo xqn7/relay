@@ -198,10 +198,32 @@ pub async fn reset_password(state: St<'_>, name: String, recovery_key: String, n
 
     let account = match local {
         Some(_) => {
-            let code_for_local = new_code.clone();
-            let account = blocking(move || accounts::reset_password(&db, &name, &recovery_key, &new_password, &code_for_local))
-                .await
-                .map_err(|e| AppError::new("internal", e.to_string()))?;
+            let local_reset = blocking({
+                let (db, n, rk, pw, nc) = (db.clone(), name.clone(), recovery_key.clone(), new_password.clone(), new_code.clone());
+                move || accounts::reset_password(&db, &n, &rk, &pw, &nc)
+            })
+            .await;
+            let account = match local_reset {
+                Ok(a) => a,
+                // The cloud already accepted the reset (it goes first so the passwords can
+                // never drift apart). A recovery code rotated by a reset on another PC can't
+                // verify here anymore — the local copy is stale, not the user's answer. The
+                // new password itself is in hand, so set it and the fresh code directly.
+                Err(e) if cloud && e.code == "wrong_recovery_key" => {
+                    let stale = blocking({
+                        let (db, n) = (db.clone(), name.clone());
+                        move || accounts::by_name(&db, &n)
+                    })
+                    .await
+                    .map_err(|e| AppError::new("internal", e.to_string()))?
+                    .ok_or_else(|| AppError::new("no_account", ""))?;
+                    accounts::set_password(&db, &stale.id, &new_password)?;
+                    accounts::set_recovery_key(&db, &stale.id, &new_code)?;
+                    accounts::remember_signed_in(&db, &stale.id)?;
+                    stale
+                }
+                Err(e) => return Err(e),
+            };
             if cloud {
                 online::adopt(state.inner(), &account.id, &shown, &token, &key)?;
                 online::sync_soon(state.inner(), &account.id);

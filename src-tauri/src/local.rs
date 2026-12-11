@@ -275,6 +275,19 @@ fn scan_files(state: &AppState, folder: &Path, mut known: HashMap<String, Known>
     }
     // Whatever is left was deleted or moved out of the folder by the user.
     for (_, k) in known.into_iter().filter(|(_, k)| !k.trashed) {
+        // A trash entry made while this scan was running is marked in the table now; only
+        // drop rows the table still says are not in the trash.
+        let trashed_now: bool = state
+            .db
+            .with(|c| {
+                c.query_row("SELECT trashed_at IS NOT NULL FROM local_files WHERE track_id=?1", [&k.track_id], |r| r.get(0))
+                    .optional()
+                    .map(|t| t.unwrap_or(false))
+            })
+            .unwrap_or(false);
+        if trashed_now {
+            continue;
+        }
         state.db.with(|c| c.execute("DELETE FROM local_files WHERE track_id=?1", [&k.track_id]))?;
         changed = true;
     }
@@ -544,10 +557,13 @@ pub async fn edit(state: &Arc<AppState>, source_id: &str, title: &str, artist: &
 pub async fn remove(state: &Arc<AppState>, source_id: &str) -> AppResult<()> {
     let path = path_for(state, source_id)?;
     let dest = state.local.trash_dir.join(format!("{source_id}.{}", ext_of(&path)));
-    move_file(&path, &dest).await?;
+    // Marked as trashed before the file moves: a scan that starts in between (or was already
+    // running with an older picture of the table) must not see the file gone and forget the
+    // row, which would lose the trash entry for good.
     state.db.with(|c| {
         c.execute("UPDATE local_files SET trashed_at=?2, trash_path=?3 WHERE track_id=?1", params![source_id, now_secs(), dest.to_string_lossy()])
     })?;
+    move_file(&path, &dest).await?;
     let _ = state.app.emit("library-changed", ());
     Ok(())
 }
