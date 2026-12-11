@@ -1,4 +1,4 @@
-//! Local accounts: email + password, Argon2id hashes, one-time recovery key. Nothing leaves the PC.
+//! Local accounts: a name + password, Argon2id hashes, one-time recovery key. Nothing leaves the PC.
 
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
@@ -52,18 +52,14 @@ fn verify(secret: &str, stored: &str) -> bool {
     PasswordHash::new(stored).is_ok_and(|h| Argon2::default().verify_password(secret.as_bytes(), &h).is_ok())
 }
 
-pub fn normalize_email(email: &str) -> String {
-    email.trim().to_lowercase()
+pub fn normalize_name(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
-/// Deliberately loose: the email is only a username here, so we only reject obvious typos.
-pub fn is_valid_email(email: &str) -> bool {
-    let Some((local, domain)) = email.split_once('@') else { return false };
-    !local.is_empty()
-        && !email.contains(char::is_whitespace)
-        && !domain.contains('@')
-        && domain.split('.').count() >= 2
-        && domain.split('.').all(|p| !p.is_empty())
+/// Deliberately loose: the name is only what the user types to sign in, so anything
+/// without spaces works.
+pub fn is_valid_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().count() <= 64 && !name.contains(char::is_whitespace)
 }
 
 /// 20 characters from an unambiguous alphabet, grouped for reading aloud / writing down.
@@ -85,25 +81,20 @@ fn validate_password(password: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub fn create(db: &Db, email: &str, password: &str, keep_signed_in: bool) -> AppResult<Created> {
-    let email = normalize_email(email);
-    if !is_valid_email(&email) {
-        return Err(AppError::new("invalid_email", ""));
+pub fn create(db: &Db, name: &str, password: &str, keep_signed_in: bool) -> AppResult<Created> {
+    let name = normalize_name(name);
+    if !is_valid_name(&name) {
+        return Err(AppError::new("invalid_name", ""));
     }
     validate_password(password)?;
+    // The `email` column keeps its name for older databases: it holds the sign-in name.
     let exists: bool =
-        db.with(|c| c.query_row("SELECT 1 FROM accounts WHERE email=?1", [&email], |_| Ok(true)).optional())?.is_some();
+        db.with(|c| c.query_row("SELECT 1 FROM accounts WHERE email=?1", [&name], |_| Ok(true)).optional())?.is_some();
     if exists {
-        return Err(AppError::new("email_taken", ""));
+        return Err(AppError::new("name_taken", ""));
     }
     let recovery_key = new_recovery_key();
-    let account = Account {
-        id: uuid_v4(),
-        display_name: email.split('@').next().unwrap_or(&email).to_string(),
-        email,
-        avatar: None,
-        banner: None,
-    };
+    let account = Account { id: uuid_v4(), display_name: name.clone(), email: name, avatar: None, banner: None };
     let (pw_hash, rk_hash) = (hash(password)?, hash(&normalize_recovery_key(&recovery_key))?);
     let now = now_secs();
     db.with(|c| {
@@ -117,12 +108,12 @@ pub fn create(db: &Db, email: &str, password: &str, keep_signed_in: bool) -> App
     Ok(Created { account, recovery_key })
 }
 
-pub fn sign_in(db: &Db, email: &str, password: &str, keep_signed_in: bool) -> AppResult<Account> {
-    let email = normalize_email(email);
+pub fn sign_in(db: &Db, name: &str, password: &str, keep_signed_in: bool) -> AppResult<Account> {
+    let name = normalize_name(name);
     let row: Option<(Account, String)> = db.with(|c| {
         c.query_row(
             &format!("SELECT {ACCOUNT_COLS},password_hash FROM accounts WHERE email=?1"),
-            [&email],
+            [&name],
             |r| Ok((account_row(r)?, r.get(5)?)),
         )
         .optional()
@@ -137,13 +128,13 @@ pub fn sign_in(db: &Db, email: &str, password: &str, keep_signed_in: bool) -> Ap
     Ok(account)
 }
 
-pub fn reset_password(db: &Db, email: &str, recovery_key: &str, new_password: &str) -> AppResult<Account> {
-    let email = normalize_email(email);
+pub fn reset_password(db: &Db, name: &str, recovery_key: &str, new_password: &str) -> AppResult<Account> {
+    let name = normalize_name(name);
     validate_password(new_password)?;
     let row: Option<(Account, String)> = db.with(|c| {
         c.query_row(
             &format!("SELECT {ACCOUNT_COLS},recovery_hash FROM accounts WHERE email=?1"),
-            [&email],
+            [&name],
             |r| Ok((account_row(r)?, r.get(5)?)),
         )
         .optional()
@@ -244,36 +235,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn email_validation() {
-        assert!(is_valid_email("a@b.co"));
-        assert!(!is_valid_email("a@b"));
-        assert!(!is_valid_email("a b@c.de"));
-        assert!(!is_valid_email("@c.de"));
-        assert!(!is_valid_email("a@@c.de"));
-        assert!(!is_valid_email("a@c..de"));
+    fn name_validation() {
+        assert!(is_valid_name("sam"));
+        assert!(!is_valid_name("sa m"));
+        assert!(!is_valid_name(""));
+        assert!(!is_valid_name(&"x".repeat(65)));
     }
 
     #[test]
     fn account_lifecycle() {
         let db = Db::in_memory();
-        let created = create(&db, " Me@Example.com ", "longenough", true).unwrap();
-        assert_eq!(created.account.email, "me@example.com");
+        let created = create(&db, "  Sam ", "longenough", true).unwrap();
+        assert_eq!(created.account.email, "sam");
         assert_eq!(created.recovery_key.len(), 24);
         assert_eq!(remembered(&db).unwrap().unwrap().id, created.account.id);
 
-        assert_eq!(create(&db, "me@example.com", "longenough", true).unwrap_err().code, "email_taken");
-        assert_eq!(create(&db, "x@example.com", "short", true).unwrap_err().code, "password_too_short");
-        assert_eq!(sign_in(&db, "me@example.com", "wrong-pass", true).unwrap_err().code, "wrong_password");
-        assert_eq!(sign_in(&db, "who@example.com", "whatever1", true).unwrap_err().code, "no_account");
+        assert_eq!(create(&db, "sam", "longenough", true).unwrap_err().code, "name_taken");
+        assert_eq!(create(&db, "x@y.com", "longenough", true).is_ok(), true);
+        assert_eq!(create(&db, "other", "short", true).unwrap_err().code, "password_too_short");
+        assert_eq!(sign_in(&db, "sam", "wrong-pass", true).unwrap_err().code, "wrong_password");
+        assert_eq!(sign_in(&db, "who", "whatever1", true).unwrap_err().code, "no_account");
 
         sign_out(&db).unwrap();
         assert!(remembered(&db).unwrap().is_none());
-        sign_in(&db, "ME@example.com", "longenough", false).unwrap();
+        sign_in(&db, "SAM", "longenough", false).unwrap();
         assert!(remembered(&db).unwrap().is_none());
 
         let key = created.recovery_key.to_lowercase().replace('-', " ");
-        assert_eq!(reset_password(&db, "me@example.com", "AAAA", "newpassword").unwrap_err().code, "wrong_recovery_key");
-        reset_password(&db, "me@example.com", &key, "newpassword").unwrap();
-        sign_in(&db, "me@example.com", "newpassword", true).unwrap();
+        assert_eq!(reset_password(&db, "sam", "AAAA", "newpassword").unwrap_err().code, "wrong_recovery_key");
+        reset_password(&db, "sam", &key, "newpassword").unwrap();
+        sign_in(&db, "sam", "newpassword", true).unwrap();
     }
 }

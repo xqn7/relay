@@ -447,11 +447,11 @@ function plain(t: Track): Track {
 
 export const api = {
   authState: () => invoke<Account | null>("auth_state"),
-  signUp: (email: string, password: string, keep: boolean, username: string | null = null) =>
-    invoke<{ account: Account; recoveryKey: string; onlineError: string | null }>("sign_up", { email, username, password, keep }),
-  signIn: (email: string, password: string, keep: boolean) => invoke<Account>("sign_in", { email, password, keep }),
-  resetPassword: (email: string, recoveryKey: string, newPassword: string) =>
-    invoke<Account>("reset_password", { email, recoveryKey, newPassword }),
+  signUp: (name: string, password: string, keep: boolean, username: string | null = null) =>
+    invoke<{ account: Account; recoveryKey: string; onlineError: string | null }>("sign_up", { name, username, password, keep }),
+  signIn: (name: string, password: string, keep: boolean) => invoke<Account>("sign_in", { name, password, keep }),
+  resetPassword: (name: string, recoveryKey: string, newPassword: string) =>
+    invoke<Account>("reset_password", { name, recoveryKey, newPassword }),
   signOut: () => invoke<void>("sign_out"),
 
   settingsLoad: () => invoke<{ account: Record<string, unknown>; device: Record<string, unknown> }>("settings_load"),

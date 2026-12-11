@@ -72,9 +72,7 @@ pub struct SignUp {
 }
 
 #[tauri::command]
-pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, password: String, keep: bool) -> AppResult<SignUp> {
-    let online = crate::network::ensure_online(state.inner()).await;
-    crate::email_check::check(&accounts::normalize_email(&email), online).await?;
+pub async fn sign_up(state: St<'_>, name: String, username: Option<String>, password: String, keep: bool) -> AppResult<SignUp> {
     // The username is what friends add; it has to be free before anything is created.
     let online_ready = crate::online::available(&state.db);
     let username = username.unwrap_or_default();
@@ -93,10 +91,10 @@ pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, pas
     }
     let db = state.db.clone();
     let pw = password.clone();
-    let created = blocking(move || accounts::create(&db, &email, &pw, keep)).await?;
-    // The online account is the local one continued: the name (the one chosen here, or the
-    // email prefix) and the keys derived from the password are saved first, so that when a
-    // server doesn't answer now, Relay makes the account itself at the next start.
+    let created = blocking(move || accounts::create(&db, &name, &pw, keep)).await?;
+    // The online account is the local one continued: the sign-in name is its name too, and
+    // the keys derived from the password are saved first, so that when a server doesn't
+    // answer now, Relay makes the account itself at the next start.
     let online_name = if crate::online::valid_username(&username) {
         username.clone()
     } else {
@@ -119,10 +117,10 @@ pub async fn sign_up(state: St<'_>, email: String, username: Option<String>, pas
 }
 
 #[tauri::command]
-pub async fn sign_in(state: St<'_>, email: String, password: String, keep: bool) -> AppResult<Account> {
+pub async fn sign_in(state: St<'_>, name: String, password: String, keep: bool) -> AppResult<Account> {
     let db = state.db.clone();
     let pw = password.clone();
-    let account = blocking(move || accounts::sign_in(&db, &email, &pw, keep)).await?;
+    let account = blocking(move || accounts::sign_in(&db, &name, &pw, keep)).await?;
     state.lock.set_locked(false);
     // A sign-in hands over the password once more: an account without an online name yet
     // (made before the two were the same thing) gets one from the email prefix, saved for
@@ -143,10 +141,10 @@ pub async fn sign_in(state: St<'_>, email: String, password: String, keep: bool)
 }
 
 #[tauri::command]
-pub async fn reset_password(state: St<'_>, email: String, recovery_key: String, new_password: String) -> AppResult<Account> {
+pub async fn reset_password(state: St<'_>, name: String, recovery_key: String, new_password: String) -> AppResult<Account> {
     let db = state.db.clone();
     let new_pw = new_password.clone();
-    let account = blocking(move || accounts::reset_password(&db, &email, &recovery_key, &new_pw)).await?;
+    let account = blocking(move || accounts::reset_password(&db, &name, &recovery_key, &new_pw)).await?;
     state.lock.set_locked(false);
     // The saved online keys came from the old password; remaking the password remakes them.
     if let Some(name) = online::pending(&state.db, &account.id) {

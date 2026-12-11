@@ -8,7 +8,6 @@ mod db;
 mod desktop;
 mod desktop_commands;
 mod discord;
-mod email_check;
 mod genius;
 mod error;
 mod export;

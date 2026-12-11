@@ -85,7 +85,7 @@
           <Avatar src={session.account.avatar} name={session.account.displayName} size={32} />
           <span class="names">
             <span class="name truncate">{session.account.displayName}</span>
-            <span class="email truncate">{session.account.email}</span>
+            {#if session.account.email !== session.account.displayName}<span class="email truncate">{session.account.email}</span>{/if}
           </span>
         </button>
         <IconButton icon="logout" label={t("settings.signOut")} onclick={onSignOut} />

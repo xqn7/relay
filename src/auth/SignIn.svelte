@@ -19,13 +19,13 @@
 
   type Mode = "signIn" | "create" | "recovery" | "reset" | "restore";
   let mode = $state<Mode>("signIn");
-  let email = $state("");
+  let name = $state("");
   let password = $state("");
   let confirm = $state("");
   let recoveryInput = $state("");
   let keep = $state(true);
   let busy = $state(false);
-  let errors = $state<Partial<Record<"email" | "password" | "confirm" | "recovery" | "form" | "username", string>>>({});
+  let errors = $state<Partial<Record<"name" | "password" | "confirm" | "recovery" | "form" | "username", string>>>({});
   let created = $state<{ account: Account; recoveryKey: string } | null>(null);
   let copied = $state(false);
   let langOpen = $state(false);
@@ -50,6 +50,24 @@
   let nameTimer = 0;
   let nameRequest = 0;
   const validName = (name: string) => /^[a-z0-9][a-z0-9_.]{2,19}$/.test(name);
+  /** Until the user edits the friends' name, it simply follows the sign-in name. */
+  let usernameEdited = $state(false);
+
+  /** Keeps the friends' name in step with the sign-in name, cleaned to what the server takes. */
+  function followName() {
+    if (usernameEdited) return;
+    const cleaned = name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_.]/g, "")
+      .replace(/^[^a-z0-9]+/, "")
+      .slice(0, 20);
+    username = cleaned.length >= 3 ? cleaned : "";
+    nameState = "";
+    nameError = "";
+    if (validName(username)) checkName();
+  }
+
   function checkName() {
     clearTimeout(nameTimer);
     const request = ++nameRequest;
@@ -80,13 +98,12 @@
     }, 350);
   }
 
-  const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
-
   function switchMode(m: Mode) {
     mode = m;
     errors = {};
     password = confirm = "";
     username = "";
+    usernameEdited = false;
     nameState = "";
     nameError = "";
   }
@@ -96,8 +113,7 @@
     const code = isAppError(e) ? e.code : "";
     const key = `error.${code}`;
     const text = hasKey(key) ? t(key as Key, { domain: isAppError(e) ? e.detail : "" }) : t("error.generic");
-    suggestion = code === "email_typo" && isAppError(e) ? e.detail : "";
-    if (["invalid_email", "email_taken", "no_account", "email_typo", "email_disposable", "email_domain", "email_check_offline"].includes(code)) errors = { email: text };
+    if (["invalid_name", "name_taken", "no_account"].includes(code)) errors = { name: text };
     else if (code === "wrong_recovery_key") errors = { recovery: text };
     else if (code === "wrong_password" || code === "password_too_short") errors = { password: text };
     else if (code === "bad_username" || code === "username_taken")
@@ -118,7 +134,8 @@
       errors = next;
       return Object.keys(next).length === 0;
     }
-    if (!looksLikeEmail(email)) next.email = t("error.invalid_email");
+    if (mode !== "signIn" && !name.trim()) next.name = t("error.invalid_name");
+    if (mode === "signIn" && !name.trim()) next.name = t("error.no_account");
     if (mode !== "signIn" && password.length < 8) next.password = t("error.password_too_short");
     if (mode === "signIn" && !password) next.password = t("error.wrong_password");
     if (mode === "create" && password !== confirm) next.confirm = t("error.mismatch");
@@ -137,13 +154,13 @@
     if (busy || !validate()) return;
     busy = true;
     try {
-      if (mode === "signIn") onSignedIn(await api.signIn(email, password, keep));
+      if (mode === "signIn") onSignedIn(await api.signIn(name, password, keep));
       else if (mode === "restore") {
         const account = await api.onlineRestore(username.trim(), password);
         password = "";
         onSignedIn(account);
       } else if (mode === "create") {
-        const made = await api.signUp(email, password, keep, onlineReady ? username.trim() : null);
+        const made = await api.signUp(name, password, keep, onlineReady ? username.trim() : null);
         created = { account: made.account, recoveryKey: made.recoveryKey };
         mode = "recovery";
         // The local account is there; only the online name was refused. Say so, once.
@@ -156,7 +173,7 @@
                 : t("online.serverUnreachable");
           errors = { form: t("online.localOnly", { reason }) };
         }
-      } else if (mode === "reset") onSignedIn(await api.resetPassword(email, recoveryInput, password));
+      } else if (mode === "reset") onSignedIn(await api.resetPassword(name, recoveryInput, password));
     } catch (err) {
       showError(err);
     } finally {
@@ -183,14 +200,6 @@
   }
 
   let restored = $state(false);
-  /** The provider a misspelled email domain most likely meant ("gmial.com" → "gmail.com"). */
-  let suggestion = $state("");
-
-  function useSuggestion() {
-    email = `${email.trim().split("@")[0]}@${suggestion}`;
-    suggestion = "";
-    errors = {};
-  }
 
   /** Set when the library file was damaged at start: the newest backup's name ("" if none). */
   let damaged = $state<string | null>(null);
@@ -316,10 +325,14 @@
           </form>
         {:else}
           <form onsubmit={submit} novalidate>
-            <Field label={t("auth.email")} type="email" bind:value={email} placeholder={t("auth.emailPlaceholder")} error={errors.email} autocomplete="email" autofocus />
-            {#if suggestion && mode === "create"}
-              <button type="button" class="link suggest" onclick={useSuggestion}>{t("auth.useSuggestion", { email: `${email.trim().split("@")[0]}@${suggestion}` })}</button>
-            {/if}
+            <Field
+              label={t("auth.name")}
+              bind:value={name}
+              placeholder={t("auth.namePlaceholder")}
+              error={errors.name}
+              autocomplete="username"
+              oninput={followName}
+              autofocus />
             {#if mode === "create" && onlineReady}
               <Field
                 label={t("online.username")}
@@ -327,7 +340,10 @@
                 placeholder={t("online.usernamePlaceholder")}
                 error={errors.username ?? nameError}
                 autocomplete="off"
-                oninput={checkName} />
+                oninput={() => {
+                  usernameEdited = true;
+                  checkName();
+                }} />
             {/if}
             {#if mode === "reset"}
               <Field label={t("auth.recoveryKey")} bind:value={recoveryInput} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" error={errors.recovery} autocomplete="off" />
@@ -563,10 +579,6 @@
     gap: 6px;
     margin: 0;
     font-size: var(--fs-xs);
-  }
-  .suggest {
-    align-self: flex-start;
-    margin-top: -8px;
   }
   .damaged {
     display: grid;
