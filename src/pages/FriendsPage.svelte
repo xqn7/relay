@@ -1,5 +1,5 @@
-<!-- Friends (Relay Online): the account friends add, what they can see, the library sync,
-     the listen-together room and the server Relay talks to. -->
+<!-- Friends (Relay Online): the account friends add, what they can see, the
+     listen-together room and the server Relay talks to. -->
 <script lang="ts">
   import { api, isAppError } from "../lib/api";
   import Button from "../lib/components/Button.svelte";
@@ -99,42 +99,6 @@
       friendBusy = false;
     }
   }
-
-  // ---- sync ----
-  let syncBusy = $state(false);
-  let syncError = $state("");
-
-  async function toggleSync(on: boolean) {
-    syncError = "";
-    try {
-      await api.onlineSetSync(on);
-      await online.load();
-      if (on) ui.toast(t("online.syncOn"), "check");
-    } catch (e) {
-      syncError = accountErrorText(e);
-    }
-  }
-
-  async function syncNow() {
-    syncError = "";
-    syncBusy = true;
-    try {
-      await api.onlineSyncNow();
-      await online.load();
-      ui.toast(t("online.syncDone"), "check");
-    } catch (e) {
-      syncError = accountErrorText(e);
-      ui.toast(syncError, "alert");
-    } finally {
-      syncBusy = false;
-    }
-  }
-
-  const lastSync = $derived.by(() => {
-    const at = online.status?.syncedAt;
-    if (!at) return t("online.neverSynced");
-    return new Date(at * 1000).toLocaleString();
-  });
 
   // ---- room ----
   let roomCode = $state("");
@@ -279,7 +243,10 @@
           <ul class="requests">
             {#each online.friends.friends as friend (friend.username)}
               <li>
-                <span class="name">{friend.username}</span>
+                <button class="name link" title={t("profile.open")} onclick={() => ui.open({ name: "friend", username: friend.username })}>
+                  {friend.username}
+                  {#if friend.activity?.title}<span class="listening"><Icon name="music" size={12} />{friend.activity.title}</span>{/if}
+                </button>
                 <span class="buttons">
                   <Button variant="ghost" onclick={() => friendAction("remove", friend.username)}>{t("online.remove")}</Button>
                 </span>
@@ -335,18 +302,6 @@
       </SettingRow>
       <p class="note">{t("online.activityNote")}</p>
       {#if activityError}<p class="error"><Icon name="alert" size={14} />{activityError}</p>{/if}
-    </div>
-
-    <h3>{t("online.sync")}</h3>
-    <div class="card">
-      <SettingRow label={t("online.sync")} desc={t("online.syncDesc")}>
-        <div class="buttons">
-          <Toggle label={t("online.sync")} checked={online.status?.syncOn ?? false} onchange={toggleSync} />
-          <Button variant="secondary" busy={syncBusy} disabled={!username} onclick={syncNow}>{t("online.syncNow")}</Button>
-        </div>
-      </SettingRow>
-      <p class="note">{t("online.lastSync", { when: lastSync })}</p>
-      {#if syncError}<p class="error"><Icon name="alert" size={14} />{syncError}</p>{/if}
     </div>
 
     <h3>{t("online.server")}</h3>
@@ -445,6 +400,37 @@
   .name {
     font-size: var(--fs-sm);
     font-weight: 600;
+  }
+  .name.link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 6px;
+    margin: -2px -6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+  }
+  .name.link:hover {
+    background: rgba(var(--ink), 0.08);
+    color: var(--accent);
+  }
+  .listening {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 220px;
+    overflow: hidden;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .error {
     display: flex;

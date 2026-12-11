@@ -48,6 +48,10 @@ export const en = {
 
   "nav.home": "Home",
   "nav.friends": "Friends",
+  "friend.listeningNow": "Listening right now",
+  "friend.paused": "Paused",
+  "friend.nothingPlaying": "Nothing playing right now",
+  "friend.inRoom": "In a listen-together room",
   "nav.search": "Search",
   "nav.library": "Library",
   "nav.settings": "Settings",

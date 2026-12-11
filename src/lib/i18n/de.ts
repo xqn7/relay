@@ -49,6 +49,10 @@ export const de: Record<Key, string> = {
 
   "nav.home": "Start",
   "nav.friends": "Freunde",
+  "friend.listeningNow": "Hört gerade",
+  "friend.paused": "Pausiert",
+  "friend.nothingPlaying": "Gerade spielt nichts",
+  "friend.inRoom": "In einem gemeinsamen Raum",
   "nav.search": "Suche",
   "nav.library": "Bibliothek",
   "nav.settings": "Einstellungen",

@@ -125,7 +125,7 @@
 <TitleBar {scrollTop} />
 <Sidebar />
 
-<main bind:this={main} class:with-queue={ui.queueOpen}>
+<main bind:this={main} class:with-queue={ui.queueOpen} class:friends={ui.route.name === "friends"}>
   <div class="pages">
   {#key ui.entry.key}
     <div class="page" in:fly={{ x: 14 * ui.direction, duration: 180, delay: 60 }} out:fade={{ duration: 80 }}>
@@ -158,6 +158,8 @@
         {#await import("../pages/ProfilePage.svelte") then m}<m.default />{/await}
       {:else if ui.route.name === "friends"}
         {#await import("../pages/FriendsPage.svelte") then m}<m.default />{/await}
+      {:else if ui.route.name === "friend"}
+        {#await import("../pages/FriendProfilePage.svelte") then m}<m.default username={ui.route.username} />{/await}
       {/if}
     </div>
   {/key}
@@ -165,7 +167,7 @@
 </main>
 
 {#if ui.queueOpen}<QueuePanel />{/if}
-<PlayerBar />
+{#if ui.route.name !== "friends"}<PlayerBar />{/if}
 <UpNext />
 {#if ui.fullscreenOpen}<FullscreenPlayer />{/if}
 {#if ui.searchOpen}<SearchPopup />{/if}
@@ -215,6 +217,10 @@
   }
   main.with-queue {
     right: calc(340px + var(--gutter) * 2);
+  }
+  /* The friends page has no player bar, so it runs to the bottom. */
+  main.friends {
+    padding-bottom: 48px;
   }
   /* Below this the queue stops pushing the page and floats over it instead. */
   @media (max-width: 960px) {

@@ -17,6 +17,7 @@ export type Route =
   | { name: "discover" }
   | { name: "mix"; number: number }
   | { name: "friends" }
+  | { name: "friend"; username: string }
   | { name: "profile" };
 
 /** A Wrapped recap: plays in [from, to) (Unix seconds), named like "November 2026". */
