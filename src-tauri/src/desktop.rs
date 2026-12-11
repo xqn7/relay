@@ -57,6 +57,21 @@ fn now_ms() -> u64 {
 }
 
 pub fn on_track(state: &Arc<AppState>, np: NowPlaying) {
+    let mut np = np;
+    // Imported and local songs have no link of their own, so Discord would show no Listen
+    // buttons at all. The version they play through (their match) does have one.
+    let no_link = np.links.youtube.is_none() && np.links.soundcloud.is_none();
+    if no_link {
+        if let (Some(source), Some(source_id)) = (&np.source, &np.source_id) {
+            if let Ok(Some(Some(via))) = crate::library::get_match(&state.db, source, source_id) {
+                if via.source == "youtube" && np.links.youtube.is_none() {
+                    np.links.youtube = via.link;
+                } else if via.source == "soundcloud" && np.links.soundcloud.is_none() {
+                    np.links.soundcloud = via.link;
+                }
+            }
+        }
+    }
     state.media.set_track(&np);
     *state.desktop.position.lock().unwrap_or_else(|p| p.into_inner()) = (0, np.duration_ms);
     *state.desktop.now.lock().unwrap_or_else(|p| p.into_inner()) = Some(np);

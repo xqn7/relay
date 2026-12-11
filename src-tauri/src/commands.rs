@@ -397,14 +397,16 @@ pub async fn collection_tracks(state: St<'_>, source: String, kind: String, id: 
     }
 }
 
-/// Similar songs to continue with when the queue runs out, and for radio.
+/// Similar songs to continue with when the queue runs out, and for radio: the song's radio
+/// mixed with the artists' other songs from this account's history.
 #[tauri::command]
 pub async fn autoplay_tracks(state: St<'_>, track: Track) -> AppResult<Vec<Track>> {
     if !track.is_sane() {
         return Err(AppError::new("invalid_input", "bad track"));
     }
-    let hidden = crate::library::hidden(&state.db, &current(&state)?.id)?;
-    let mut tracks = crate::mixes::radio_for(&state, &track).await?;
+    let account = current(&state)?.id;
+    let hidden = crate::library::hidden(&state.db, &account)?;
+    let mut tracks = crate::mixes::autoplay_for(&state, &account, &track).await?;
     tracks.retain(|t| !crate::library::is_hidden(&hidden, t));
     Ok(tracks)
 }

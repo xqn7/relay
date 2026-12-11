@@ -19,6 +19,8 @@ const MIX_LEN: usize = 30;
 const MIX_MIN_LEN: usize = 8;
 /// Own songs per mix; the rest are songs the artist's radio suggests.
 const MIX_OWN: usize = 10;
+/// How many of the seed artists' own songs (from history) autoplay may blend in.
+const OWN_MAX: usize = 12;
 const MIX_MIN_PLAYS: i64 = 3;
 /// Mixes and Discover look at this much recent history first (then all of it).
 const RECENT_SECS: i64 = 90 * 86_400;
@@ -39,6 +41,31 @@ pub async fn radio_for(state: &AppState, track: &Track) -> AppResult<Vec<Track>>
         }
     };
     state.yt.radio(&seed).await
+}
+
+/// What the queue continues with: the song's radio (similar songs) blended with the seed
+/// artists' other songs the account has listened to — mostly similar songs, so the artists
+/// show up now and then instead of taking over. The seed itself isn't repeated.
+pub async fn autoplay_for(state: &AppState, account: &str, track: &Track) -> AppResult<Vec<Track>> {
+    let radio = radio_for(state, track).await?;
+    if radio.is_empty() {
+        return Ok(radio);
+    }
+    let hidden = library::hidden(&state.db, account)?;
+    let mut own: Vec<Track> = Vec::new();
+    let mut seen_artists: HashSet<String> = HashSet::new();
+    for artist in track.artists.iter().take(2) {
+        let key = fold(&artist.name);
+        if !seen_artists.insert(key.clone()) {
+            continue;
+        }
+        for t in history::songs_by(&state.db, account, &key, 0, OWN_MAX)? {
+            if t.id != track.id && !is_hidden(&hidden, &t) {
+                own.push(t);
+            }
+        }
+    }
+    Ok(interleave(&own, &radio, radio.len() + own.len().min(radio.len() / 2)))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -14,7 +14,7 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -278,11 +278,31 @@ fn scan_files(state: &AppState, folder: &Path, mut known: HashMap<String, Known>
         state.db.with(|c| c.execute("DELETE FROM local_files WHERE track_id=?1", [&k.track_id]))?;
         changed = true;
     }
+    // Covers whose song is gone (renamed away, removed elsewhere) would otherwise pile up.
+    let live: HashSet<String> = state
+        .db
+        .with(|c| {
+            let mut s = c.prepare("SELECT track_id FROM local_files")?;
+            let rows = s.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+            Ok(rows)
+        })?
+        .into_iter()
+        .collect();
+    if let Ok(entries) = std::fs::read_dir(&state.local.art_dir) {
+        for entry in entries.flatten() {
+            let stem = entry.file_name().to_string_lossy().to_string();
+            if let Some(id) = stem.strip_suffix(".jpg") {
+                if !live.contains(id) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
     Ok((changed, videos))
 }
 
 /// Tags, duration and cover of one file; the file name stands in for missing tags.
-fn read_track(state: &AppState, path: &Path, id: &str, mtime: i64) -> Track {
+fn read_track(state: &AppState, path: &Path, id: &str, _mtime: i64) -> Track {
     let stem = path.file_stem().and_then(OsStr::to_str).unwrap_or("Untitled");
     let (file_artist, file_title) = names_from_file(stem);
     let tagged = lofty::read_from_path(path).ok();
@@ -294,15 +314,25 @@ fn read_track(state: &AppState, path: &Path, id: &str, mtime: i64) -> Track {
     let art_file = format!("{id}.jpg");
     let art_path = state.local.art_dir.join(&art_file);
     let picture = tag.and_then(|t| t.pictures().iter().find(|p| p.pic_type() == PictureType::CoverFront).or_else(|| t.pictures().first()));
-    let cover = match picture {
-        Some(p) if p.data().len() <= COVER_MAX_BYTES && std::fs::write(&art_path, p.data()).is_ok() => {
-            Some(format!("http://relay.localhost/art/{art_file}?v={mtime}"))
-        }
-        _ => {
+    // The cover's version is its own hash, not the file's mtime: editing any other tag
+    // then keeps the cover URL stable, so the webview keeps its cached copy.
+    let cover = picture
+        .filter(|p| p.data().len() <= COVER_MAX_BYTES)
+        .map(|p| {
+            let data = p.data();
+            let digest = Sha256::digest(data);
+            let version = crate::util::hex_lower(&digest[..8]);
+            // Only rewrite the art file when the picture actually changed.
+            if std::fs::read(&art_path).is_ok_and(|old| old == data) || std::fs::write(&art_path, data).is_ok() {
+                Some(format!("http://relay.localhost/art/{art_file}?v={version}"))
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| {
             let _ = std::fs::remove_file(&art_path);
             None
-        }
-    };
+        });
     Track {
         id: Track::make_id(LOCAL, id),
         source: LOCAL.into(),
