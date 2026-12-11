@@ -33,7 +33,7 @@
     if (code === "bad_username") return t("online.usernameInvalid");
     if (code === "username_taken") return t("online.usernameTaken");
     if (code === "wrong_login") return t("online.wrongLogin");
-    if (code === "too_many_tries") return t("online.tooManyTries");
+    if (code === "too_many_tries" || code === "too_many") return t("online.tooManyTries");
     if (["service_error", "offline", "network", "timeout"].includes(code)) return t("online.serverUnreachable");
     if (code === "no_user") return t("online.noUser");
     if (code === "online_signed_out") return t("online.signedOut");

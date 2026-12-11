@@ -124,7 +124,7 @@
     // The online account has its own words for what went wrong.
     else if (["offline", "network", "timeout", "service_error"].includes(code)) errors = { form: t("online.serverUnreachable") };
     else if (code === "wrong_login") errors = { form: t("online.wrongLogin") };
-    else if (code === "too_many_tries") errors = { form: t("online.tooManyTries") };
+    else if (code === "too_many_tries" || code === "too_many") errors = { form: t("online.tooManyTries") };
     else if (code === "no_user") errors = { form: t("online.noUser") };
     else errors = { form: text };
   }
