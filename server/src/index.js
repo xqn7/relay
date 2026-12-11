@@ -239,7 +239,7 @@ async function register(request, env) {
   if (!key) fail("bad_request");
   const id = crypto.randomUUID();
   try {
-    await env.DB.prepare("INSERT INTO users(id,username,display,auth_hash,activity_on,created_at) VALUES(?,?,?,?,0,?)")
+    await env.DB.prepare("INSERT INTO users(id,username,display,auth_hash,activity_on,created_at) VALUES(?,?,?,?,1,?)")
       .bind(id, name.username, name.display, await sha256(key), Date.now())
       .run();
   } catch (e) {

@@ -60,7 +60,7 @@ afterEach(() => {
 });
 describe("the room's messages", () => {
   it("reads what the room sends", () => {
-    expect(parseRoomMessage(JSON.stringify({ type: "members", members: ["a", "b"] }))).toEqual({ type: "members", members: ["a", "b"] });
+    expect(parseRoomMessage(JSON.stringify({ type: "members", members: ["a", "b"] }))).toEqual({ type: "members", members: ["a", "b"], host: undefined });
     expect(parseRoomMessage(JSON.stringify({ type: "state", state }))?.type).toBe("state");
   });
 
@@ -137,7 +137,7 @@ describe("the room client", () => {
     const client = new RoomClient();
     const seed = vi.fn();
     client.sendState = seed;
-    await client.host();
+    await client.create();
     // The socket opens a moment later.
     expect(seed).not.toHaveBeenCalled();
     FakeSocket.last!.onopen?.();

@@ -154,6 +154,12 @@
     }
   }
 
+  /** The host sends someone out of the room. */
+  function kickMember(member: string) {
+    online.room.kick(member);
+    ui.toast(t("online.kicked", { name: member }), "info");
+  }
+
   // ---- shared with you ----
 
   function playShare(id: number) {
@@ -297,6 +303,23 @@
             <Button variant="ghost" onclick={() => online.leaveRoom()}>{t("online.leaveRoom")}</Button>
           </div>
         </SettingRow>
+        {#if online.room.members.filter((m) => m !== username).length}
+          <ul class="requests">
+            {#each online.room.members.filter((m) => m !== username) as member (member)}
+              <li>
+                <span class="name">
+                  {member}
+                  {#if online.room.host === member}<span class="host-tag">{t("online.roomHost")}</span>{/if}
+                </span>
+                <span class="buttons">
+                  {#if online.room.host === username}
+                    <Button variant="ghost" onclick={() => kickMember(member)}>{t("online.roomKick")}</Button>
+                  {/if}
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
         <p class="note">{t("online.roomNote")}</p>
       {:else}
         <div class="form">
@@ -441,6 +464,15 @@
   .from {
     font-size: var(--fs-xs);
     color: var(--text-3);
+  }
+  .host-tag {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: var(--r-full);
+    background: rgba(var(--accent-rgb, var(--ink)), 0.14);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--accent);
   }
   .clear {
     border: 0;

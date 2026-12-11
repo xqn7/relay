@@ -28,11 +28,18 @@ interface Welcome {
   type: "welcome";
   state: RoomState | null;
   members: string[];
+  /** The member who opened the room: only they can remove people. */
+  host?: string;
 }
 
 interface Members {
   type: "members";
   members: string[];
+  host?: string;
+}
+
+interface Kicked {
+  type: "kicked";
 }
 
 interface IncomingState {
@@ -40,7 +47,7 @@ interface IncomingState {
   state: RoomState;
 }
 
-export type RoomMessage = Welcome | Members | IncomingState;
+export type RoomMessage = Welcome | Members | IncomingState | Kicked;
 
 function isRoomState(value: unknown): value is RoomState {
   if (!value || typeof value !== "object") return false;
@@ -82,17 +89,18 @@ export function parseRoomMessage(raw: string): RoomMessage | null {
     return null;
   }
   if (!message || typeof message !== "object") return null;
-  const value = message as { type?: unknown; state?: unknown; members?: unknown };
+  const value = message as { type?: unknown; state?: unknown; members?: unknown; host?: unknown };
+  if (value.type === "kicked") return { type: "kicked" };
   if (value.type === "members") {
     return Array.isArray(value.members) && value.members.every((member) => typeof member === "string")
-      ? { type: "members", members: value.members }
+      ? { type: "members", members: value.members, host: typeof value.host === "string" ? value.host : undefined }
       : null;
   }
   if (value.type === "state") return isRoomState(value.state) ? { type: "state", state: value.state } : null;
   if (value.type === "welcome") {
     if (!Array.isArray(value.members) || !value.members.every((member) => typeof member === "string")) return null;
     if (value.state !== null && !isRoomState(value.state)) return null;
-    return { type: "welcome", state: value.state, members: value.members };
+    return { type: "welcome", state: value.state, members: value.members, host: typeof value.host === "string" ? value.host : undefined };
   }
   return null;
 }
@@ -100,7 +108,11 @@ export function parseRoomMessage(raw: string): RoomMessage | null {
 export class RoomClient {
   code = $state<string | null>(null);
   members = $state<string[]>([]);
+  /** The member who opened the room; only they see the remove buttons. */
+  host = $state<string | null>(null);
   connected = $state(false);
+  /** Set by the app: the room removed this Relay (the host's doing). */
+  onKicked: (() => void) | null = null;
   /** Set by the app: applies the room's state to the player. Gets the moment it arrived. */
   onState: ((state: RoomState, receivedAt: number) => void) | null = null;
   /** Set by the app: sends what this Relay plays to the room. */
@@ -112,8 +124,8 @@ export class RoomClient {
   /** Whether this connection starts the room's song (the one who opened it). */
   private seeds = false;
 
-  /** Opens a new room and joins it. */
-  async host(): Promise<string> {
+  /** Opens a new room and joins it as the one who runs it. */
+  async create(): Promise<string> {
     this.leave(false);
     const revision = this.connectionRevision;
     const code = await api.onlineRoomCreate();
@@ -160,6 +172,7 @@ export class RoomClient {
     this.socket = null;
     this.code = null;
     this.members = [];
+    this.host = null;
     this.connected = false;
     if (tellServer) api.onlineRoomSet(null).catch(() => {});
   }
@@ -182,11 +195,22 @@ export class RoomClient {
     return Date.now() >= this.echoUntil;
   }
 
+  /** The host removes a member from the room. */
+  kick(user: string): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify({ type: "kick", user }));
+  }
+
   private receive(raw: string): void {
     const message = parseRoomMessage(raw);
     if (!message) return;
+    if (message.type === "kicked") {
+      this.onKicked?.();
+      return;
+    }
     if (message.type === "welcome") {
       this.members = message.members ?? [];
+      this.host = message.host ?? null;
       if (message.state) this.apply(message.state);
       // A room with nothing in it: whoever is there sets the song.
       else this.sendState?.();
@@ -194,6 +218,7 @@ export class RoomClient {
     }
     if (message.type === "members") {
       this.members = message.members ?? [];
+      this.host = message.host ?? this.host;
       return;
     }
     if (message.type === "state") this.apply(message.state);

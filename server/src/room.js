@@ -15,16 +15,24 @@ export class Room {
   async fetch(request) {
     const user = request.headers.get("x-user") || "?";
     const existing = this.ctx.getWebSockets();
+    const kicked = (await this.ctx.storage.get("kicked")) || [];
+    if (kicked.includes(user)) return new Response("removed from this room", { status: 403 });
     if (new Set(existing.map((socket) => socket.deserializeAttachment()?.user).filter(Boolean)).has(user)) {
       return new Response("already in room", { status: 409 });
     }
     if (existing.length >= MAX_MEMBERS) return new Response("room is full", { status: 409 });
+    // Whoever opened the room runs it: only they can remove people from it.
+    let host = await this.ctx.storage.get("host");
+    if (!host) {
+      host = user;
+      await this.ctx.storage.put("host", host);
+    }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [user]);
     server.serializeAttachment({ user });
     const state = await this.ctx.storage.get("state");
-    server.send(JSON.stringify({ type: "welcome", state: state ?? null, members: this.members() }));
-    this.broadcast({ type: "members", members: this.members() }, server);
+    server.send(JSON.stringify({ type: "welcome", state: state ?? null, members: this.members(), host }));
+    this.broadcast({ type: "members", members: this.members(), host }, server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -55,6 +63,23 @@ export class Room {
       return;
     }
     const from = ws.deserializeAttachment()?.user ?? "?";
+    if (msg.type === "kick") {
+      // Only the room's host removes people, and never themselves.
+      const host = await this.ctx.storage.get("host");
+      const target = typeof msg.user === "string" ? msg.user.slice(0, 40) : "";
+      if (!host || from !== host || !target || target === host) return;
+      const kicked = ((await this.ctx.storage.get("kicked")) || []).filter((u) => u !== target);
+      kicked.push(target);
+      await this.ctx.storage.put("kicked", kicked);
+      for (const socket of this.ctx.getWebSockets()) {
+        if (socket.deserializeAttachment()?.user === target) {
+          socket.send(JSON.stringify({ type: "kicked" }));
+          socket.close(1000, "kicked");
+        }
+      }
+      this.broadcast({ type: "members", members: this.members(), host });
+      return;
+    }
     if (msg.type === "state" && msg.track && typeof msg.track.id === "string" && typeof msg.track.title === "string") {
       const pos = Number(msg.positionMs);
       const positionMs = Number.isFinite(pos) && pos >= 0 ? Math.min(Math.floor(pos), 24 * 60 * 60 * 1000) : 0;

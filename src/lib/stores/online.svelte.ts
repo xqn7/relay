@@ -3,8 +3,10 @@
 // Everything here is optional. Without a server (or without an online account) Relay stays
 // a local player: the store simply has nothing in it.
 import { api, artistLine, type OnlineFriends, type OnlineShare, type OnlineStatus, type SourceId, type Track } from "../api";
+import { t } from "../i18n/index.svelte";
 import { RoomClient, type RoomState } from "../online/room.svelte";
 import { player } from "./player.svelte";
+import { ui } from "./ui.svelte";
 
 class OnlineStore {
   /** Whether a Relay Online server is there at all. */
@@ -32,6 +34,10 @@ class OnlineStore {
   constructor() {
     this.room.onState = (state, receivedAt) => this.applyRoomState(state, receivedAt);
     this.room.sendState = () => this.sendRoomState();
+    this.room.onKicked = () => {
+      this.leaveRoom();
+      ui.toast(t("online.kickedYou"), "info");
+    };
     player.onPlaybackChange = (reason) => this.onPlaybackChange(reason);
     // Back from sleep or another app: what friends are up to, again, and a fresh socket
     // if the old one quietly died.
@@ -191,7 +197,7 @@ class OnlineStore {
 
   /** Opens a room and joins it. */
   async hostRoom(): Promise<string> {
-    return this.room.host();
+    return this.room.create();
   }
 
   /** Joins a room by its code. */
