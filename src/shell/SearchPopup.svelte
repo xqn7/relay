@@ -316,7 +316,7 @@
         {/if}
         {#if tracks.length}
           {#if kind === "all"}<h4>{t("search.songs")}</h4>{/if}
-          <TrackList {tracks} compact warmFirst={false} />
+          <TrackList {tracks} compact warmFirst={false} single />
         {/if}
         {#each [{ list: albums, label: t("search.albums"), icon: "disc" as IconName }, { list: playlists, label: t("search.playlists"), icon: "list" as IconName }] as group (group.label)}
           {#if group.list.length}

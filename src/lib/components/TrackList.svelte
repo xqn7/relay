@@ -24,6 +24,9 @@
     showAlbum = false,
     compact = false,
     warmFirst = true,
+    /** Playing here queues only the song clicked, not the whole list (search results:
+     * the rest of a results list is name-lookalikes, not what should come next). */
+    single = false,
     onchanged,
   }: {
     tracks: Track[];
@@ -35,6 +38,7 @@
     compact?: boolean;
     /** Look up the first songs when the list shows (off where many lists share a page). */
     warmFirst?: boolean;
+    single?: boolean;
     /** Called after songs were removed or moved, so the page reloads its list. */
     onchanged?: () => void;
   } = $props();
@@ -123,6 +127,7 @@
     // Double-clicking the song that's playing pauses it (and again resumes), like its play button.
     if (player.current?.track.id === tracks[i].id) return player.toggle();
     if (settings.values.doubleClick === "queue") player.activate(tracks, i);
+    else if (single) player.playTracks([tracks[i]], 0);
     else player.playTracks(tracks, i, playlistId);
   }
 
@@ -221,7 +226,7 @@
     hidden={hiddenNow?.has(track.id) ?? false}
     onselect={(e) => select(e, i)}
     onactivate={() => activate(i)}
-    onplay={() => player.playTracks(tracks, i, playlistId)}
+    onplay={() => (single ? player.playTracks([tracks[i]], 0) : player.playTracks(tracks, i, playlistId))}
     onmenu={(e) => menuFor(e, i)}
     onpress={(e) => press(e, i)} />
 {/snippet}
