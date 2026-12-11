@@ -78,6 +78,15 @@ if (-not $SkipTests) {
 # The real Relay is built outside the project folder, which only ever holds Relay Dev builds.
 $releaseTarget = Join-Path $env:LOCALAPPDATA "relay-release\target"
 $env:CARGO_TARGET_DIR = $releaseTarget
+
+# Relay Online ships turned on: the build bakes in the live server's address, so every
+# install connects by itself and no feature waits on a setting nobody knows about.
+$urlFile = Join-Path $root "server\url.txt"
+if (-not (Test-Path $urlFile)) { Fail "No Relay Online address at server\url.txt. Run scripts\publish-online.ps1 first, so Online ships turned on." }
+$env:RELAY_ONLINE_URL = (Get-Content $urlFile -Raw).Trim()
+if ($env:RELAY_ONLINE_URL -notmatch '^https://[a-zA-Z0-9.-]+(/[a-zA-Z0-9.-]*)*$') { Fail "server\url.txt doesn't hold a plain https address." }
+Write-Host "`nRelay Online: this build talks to $env:RELAY_ONLINE_URL"
+
 Run "Build" { npx tauri build }
 Remove-Item Env:CARGO_TARGET_DIR
 

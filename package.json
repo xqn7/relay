@@ -5,8 +5,8 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
-    "start": "tauri dev --config src-tauri/tauri.dev.conf.json",
-    "app": "tauri build --no-bundle --config src-tauri/tauri.dev.conf.json",
+    "start": "node scripts/with-online.mjs tauri dev --config src-tauri/tauri.dev.conf.json",
+    "app": "node scripts/with-online.mjs",
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
