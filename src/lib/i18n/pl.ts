@@ -1297,6 +1297,6 @@ export const pl: Record<Key, string> = {
   "online.noFriendsTitle": "Nie masz jeszcze znajomych",
   "online.noFriendsBody": "Dodaj kogoś w Ustawienia → Online, żeby zobaczyć, czego słucha.",
   "online.openSettings": "Otwórz ustawienia",
-  "auth.restoreOnline": "Przywróć z Relay Online",
-  "auth.restoreOnlineSub": "Zaloguj się nazwą online, żeby przenieść bibliotekę na ten komputer.",
+  "auth.newCodeTitle": "Zachowaj swój nowy klucz zapasowy",
+  "auth.newCodeBody": "Hasło się zmieniło, więc użyty kod przestał działać: to jedyny klucz do twojego konta. Przechowuj go w bezpiecznym miejscu. Nie pokaże się ponownie.",
 };

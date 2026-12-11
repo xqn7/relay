@@ -169,6 +169,7 @@ async function route(request, env) {
   if (m === "GET" && path === "/v1/account/available") return available(request, env, url);
   if (m === "POST" && path === "/v1/account/register") return register(request, env);
   if (m === "POST" && path === "/v1/account/login") return login(request, env);
+  if (m === "POST" && path === "/v1/account/reset") return resetPassword(request, env);
   if (m === "POST" && path === "/v1/links") return createLink(request, env);
   if (m === "GET" && path.startsWith("/v1/links/")) return readLink(env, path.slice(10));
   if (m === "GET" && /^\/v1\/rooms\/[A-Z0-9]{6}\/ws$/.test(path)) return joinRoom(request, env, path.split("/")[3], url.searchParams.get("ticket"));
@@ -177,6 +178,7 @@ async function route(request, env) {
   const user = await signedIn(request, env);
   if (m === "POST" && path === "/v1/account/logout") return logout(request, env);
   if (m === "POST" && path === "/v1/account/password") return changePassword(request, env, user);
+  if (m === "PUT" && path === "/v1/account/recovery") return setRecovery(request, env, user);
   if (m === "DELETE" && path === "/v1/account") return deleteAccount(env, user);
   if (m === "GET" && path === "/v1/account") return json({ username: user.display, activityOn: !!user.activity_on });
   if (m === "PUT" && path === "/v1/account/settings") return settings(request, env, user);
@@ -290,6 +292,48 @@ async function changePassword(request, env, user) {
     env.DB.prepare("UPDATE users SET auth_hash=? WHERE id=?").bind(await sha256(newKey), user.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND token_hash<>?").bind(user.id, user.tokenHash),
   ]);
+  return json({ ok: true });
+}
+
+/** A new password with the recovery code, from any PC. The old code is spent: the request
+ * brings its replacement, and the sync key wrapped with it, so the library stays readable. */
+async function resetPassword(request, env) {
+  if (await rateLimited(env, `reset:${addressOf(request)}`, LIMIT_AUTH)) fail("too_many", 429);
+  const b = await body(request);
+  const name = cleanUsername(b.username);
+  const code = authKey(b.recoveryKey);
+  const key = authKey(b.newAuthKey);
+  const newCode = authKey(b.newRecoveryKey);
+  const wrap = authKey(b.recoveryWrap);
+  if (!name || !code || !key || !newCode || !wrap) fail("bad_request");
+  const user = await env.DB.prepare("SELECT * FROM users WHERE username=?").bind(name.username).first();
+  if (!user || !user.recovery_hash) fail("wrong_code", 401);
+  const now = Date.now();
+  if (user.locked_until > now) fail("too_many_tries", 429);
+  if (code !== user.recovery_hash) {
+    const failed = user.failed_logins + 1;
+    const locked = failed >= LOCK_AFTER ? now + LOCK_MS : 0;
+    await env.DB.prepare("UPDATE users SET failed_logins=?, locked_until=? WHERE id=?").bind(locked ? 0 : failed, locked, user.id).run();
+    fail("wrong_code", 401);
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET auth_hash=?, recovery_hash=?, recovery_wrap=?, failed_logins=0, locked_until=0 WHERE id=?")
+      .bind(await sha256(key), newCode, wrap, user.id),
+    // A new password signs every other PC out.
+    env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id),
+  ]);
+  // The wrap that was just replaced came back with the request's code, so the client can
+  // open the library that was saved under the old password.
+  return json({ token: await newSession(env, user.id), username: user.display, oldWrap: user.recovery_wrap });
+}
+
+/** A new recovery code, set by a signed-in PC (Settings renews it after the password check). */
+async function setRecovery(request, env, user) {
+  const b = await body(request);
+  const code = authKey(b.recoveryKey);
+  const wrap = authKey(b.recoveryWrap);
+  if (!code || !wrap) fail("bad_request");
+  await env.DB.prepare("UPDATE users SET recovery_hash=?, recovery_wrap=? WHERE id=?").bind(await sha256(code), wrap, user.id).run();
   return json({ ok: true });
 }
 

@@ -17,7 +17,7 @@
   /** `created`: a new account, which gets the welcome setup. */
   let { onSignedIn }: { onSignedIn: (account: Account, created?: boolean) => void } = $props();
 
-  type Mode = "signIn" | "create" | "recovery" | "reset" | "restore";
+  type Mode = "signIn" | "create" | "recovery" | "reset";
   let mode = $state<Mode>("signIn");
   let name = $state("");
   let password = $state("");
@@ -28,6 +28,8 @@
   let errors = $state<Partial<Record<"name" | "password" | "confirm" | "recovery" | "form" | "username", string>>>({});
   let created = $state<{ account: Account; recoveryKey: string } | null>(null);
   let copied = $state(false);
+  /** A reset just spent a code: the screen that follows shows its replacement. */
+  let wasReset = $state(false);
   let langOpen = $state(false);
 
   // ---- Relay Online ----
@@ -106,6 +108,7 @@
     usernameEdited = false;
     nameState = "";
     nameError = "";
+    if (m === "signIn") wasReset = false;
   }
 
   /** Maps a backend error code to the field it belongs to. */
@@ -128,14 +131,7 @@
 
   function validate(): boolean {
     const next: typeof errors = {};
-    if (mode === "restore") {
-      if (!username.trim()) next.username = t("online.usernameInvalid");
-      if (!password) next.password = t("error.wrong_password");
-      errors = next;
-      return Object.keys(next).length === 0;
-    }
-    if (mode !== "signIn" && !name.trim()) next.name = t("error.invalid_name");
-    if (mode === "signIn" && !name.trim()) next.name = t("error.no_account");
+    if (!name.trim()) next.name = mode === "signIn" ? t("error.no_account") : t("error.invalid_name");
     if (mode !== "signIn" && password.length < 8) next.password = t("error.password_too_short");
     if (mode === "signIn" && !password) next.password = t("error.wrong_password");
     if (mode === "create" && password !== confirm) next.confirm = t("error.mismatch");
@@ -155,11 +151,7 @@
     busy = true;
     try {
       if (mode === "signIn") onSignedIn(await api.signIn(name, password, keep));
-      else if (mode === "restore") {
-        const account = await api.onlineRestore(username.trim(), password);
-        password = "";
-        onSignedIn(account);
-      } else if (mode === "create") {
+      else if (mode === "create") {
         const made = await api.signUp(name, password, keep, onlineReady ? username.trim() : null);
         created = { account: made.account, recoveryKey: made.recoveryKey };
         mode = "recovery";
@@ -173,7 +165,13 @@
                 : t("online.serverUnreachable");
           errors = { form: t("online.localOnly", { reason }) };
         }
-      } else if (mode === "reset") onSignedIn(await api.resetPassword(name, recoveryInput, password));
+      } else if (mode === "reset") {
+        // A reset spends the code: the fresh one on screen is the only one now.
+        const made = await api.resetPassword(name, recoveryInput, password);
+        created = { account: made.account, recoveryKey: made.recoveryKey };
+        wasReset = true;
+        mode = "recovery";
+      }
     } catch (err) {
       showError(err);
     } finally {
@@ -281,8 +279,8 @@
     <section class="form">
       {#if mode === "recovery" && created}
         <div class="recovery">
-          <h2>{t("auth.recoveryTitle")}</h2>
-          <p>{t("auth.recoveryBody")}</p>
+          <h2>{t(wasReset ? "auth.newCodeTitle" : "auth.recoveryTitle")}</h2>
+          <p>{t(wasReset ? "auth.newCodeBody" : "auth.recoveryBody")}</p>
           <div class="key">
             <code>{created.recoveryKey}</code>
             <span class="key-actions">
@@ -291,18 +289,13 @@
             </span>
           </div>
           {#if errors.form}<p class="form-error"><Icon name="alert" size={14} />{errors.form}</p>{/if}
-          <Button variant="primary" full onclick={() => created && onSignedIn(created.account, true)}>{t("auth.savedIt")}</Button>
+          <Button variant="primary" full onclick={() => created && onSignedIn(created.account, wasReset ? undefined : true)}>{t("auth.savedIt")}</Button>
         </div>
       {:else}
         {#if mode === "reset"}
           <div class="reset-head">
             <h2>{t("auth.resetTitle")}</h2>
             <p>{t("auth.resetSub")}</p>
-          </div>
-        {:else if mode === "restore"}
-          <div class="reset-head">
-            <h2>{t("auth.restoreOnline")}</h2>
-            <p>{t("auth.restoreOnlineSub")}</p>
           </div>
         {:else}
           <Segmented
@@ -315,16 +308,7 @@
             ]}
             onchange={(m) => switchMode(m)} />
         {/if}
-        {#if mode === "restore"}
-          <form onsubmit={submit} novalidate>
-            <Field label={t("online.username")} bind:value={username} placeholder={t("online.usernamePlaceholder")} error={errors.username} autocomplete="off" autofocus />
-            <Field label={t("auth.password")} type="password" bind:value={password} error={errors.password} autocomplete="current-password" />
-            {#if errors.form}<p class="form-error"><Icon name="alert" size={14} />{errors.form}</p>{/if}
-            <Button variant="primary" type="submit" full {busy}>{t("online.signIn")}</Button>
-            <button type="button" class="link center" onclick={() => switchMode("signIn")}>{t("auth.backToSignIn")}</button>
-          </form>
-        {:else}
-          <form onsubmit={submit} novalidate>
+        <form onsubmit={submit} novalidate>
             <Field
               label={t("auth.name")}
               bind:value={name}
@@ -361,7 +345,6 @@
             {#if mode !== "reset"}
               <div class="options">
                 <label class="keep"><Toggle label={t("auth.keepSignedIn")} checked={keep} onchange={(v) => (keep = v)} />{t("auth.keepSignedIn")}</label>
-                {#if mode === "signIn"}<button type="button" class="link" onclick={() => switchMode("reset")}>{t("auth.forgot")}</button>{/if}
               </div>
             {/if}
             {#if errors.form}<p class="form-error"><Icon name="alert" size={14} />{errors.form}</p>{/if}
@@ -372,7 +355,6 @@
               <button type="button" class="link center" onclick={() => switchMode("signIn")}>{t("auth.backToSignIn")}</button>
             {/if}
           </form>
-        {/if}
         {#if damaged !== null && !restored}
           <div class="damaged">
             <p>{t("library.damaged")}</p>
@@ -389,9 +371,7 @@
           {:else}
             <div class="restores">
               <button type="button" class="link" onclick={restoreBackup}>{t("auth.restoreBackup")}</button>
-              {#if onlineReady}
-                <button type="button" class="link" onclick={() => switchMode("restore")}>{t("auth.restoreOnline")}</button>
-              {/if}
+              <button type="button" class="link" onclick={() => switchMode("reset")}>{t("auth.forgot")}</button>
             </div>
           {/if}
         {/if}

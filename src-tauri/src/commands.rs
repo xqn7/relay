@@ -32,12 +32,6 @@ fn signed_in(state: &AppState) -> AppResult<Account> {
     state.account.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or_else(|| AppError::new("signed_out", ""))
 }
 
-/// Signs in to an account restored from Relay Online.
-pub fn set_signed_in(state: &AppState, account: Account) {
-    state.lock.set_locked(false);
-    set_current(state, Some(account));
-}
-
 fn set_current(state: &AppState, account: Option<Account>) {
     *state.account.lock().unwrap_or_else(|p| p.into_inner()) = account;
 }
@@ -101,10 +95,10 @@ pub async fn sign_up(state: St<'_>, name: String, username: Option<String>, pass
         crate::online::derived_name(&created.account.display_name).unwrap_or_default()
     };
     if !online_name.is_empty() {
-        crate::online::prepare(&state, &created.account.id, &online_name, &password).await;
+        crate::online::prepare(&state, &created.account.id, &online_name, &password, Some(&created.recovery_key)).await;
     }
     if online_ready && online_error.is_none() {
-        match crate::online::register(&state, &created.account.id, &username, &password).await {
+        match crate::online::register(&state, &created.account.id, &username, &password, Some(&created.recovery_key)).await {
             Ok(_) => crate::online::clear_pending(&state, &created.account.id),
             Err(e) => {
                 crate::online::forget(&state, &created.account.id);
@@ -119,39 +113,136 @@ pub async fn sign_up(state: St<'_>, name: String, username: Option<String>, pass
 #[tauri::command]
 pub async fn sign_in(state: St<'_>, name: String, password: String, keep: bool) -> AppResult<Account> {
     let db = state.db.clone();
-    let pw = password.clone();
-    let account = blocking(move || accounts::sign_in(&db, &name, &pw, keep)).await?;
-    state.lock.set_locked(false);
-    // A sign-in hands over the password once more: an account without an online name yet
-    // (made before the two were the same thing) gets one from the email prefix, saved for
-    // when the server answers.
-    let check = state.db.clone();
-    if online::available(&state.db)
-        && online::username(&check, &account.id).is_none()
-        && online::pending(&check, &account.id).is_none()
-    {
-        if let Some(name) = online::derived_name(&account.display_name) {
-            online::prepare(state.inner(), &account.id, &name, &password).await;
-            let (s, id) = (state.inner().clone(), account.id.clone());
-            tauri::async_runtime::spawn(async move { let _ = online::finish_pending(&s, &id).await; });
+    let (pw, n) = (password.clone(), name.clone());
+    match blocking(move || accounts::sign_in(&db, &n, &pw, keep)).await {
+        Ok(account) => {
+            state.lock.set_locked(false);
+            // A sign-in hands over the password once more: an account without an online
+            // name yet (made before the two were the same thing) gets one from the email
+            // prefix, saved for when the server answers.
+            let check = state.db.clone();
+            if online::available(&state.db)
+                && online::username(&check, &account.id).is_none()
+                && online::pending(&check, &account.id).is_none()
+            {
+                if let Some(derived) = online::derived_name(&account.display_name) {
+                    online::prepare(state.inner(), &account.id, &derived, &password, None).await;
+                    let (s, id) = (state.inner().clone(), account.id.clone());
+                    tauri::async_runtime::spawn(async move { let _ = online::finish_pending(&s, &id).await; });
+                }
+            }
+            set_current(&state, Some(account.clone()));
+            Ok(account)
         }
+        // This PC doesn't know the name: it lives in the cloud. Signing in there brings the
+        // account and its synced library over, so any PC logs in with the same name.
+        Err(e) if e.code == "no_account" && online::available(&state.db) => {
+            match online::restore(state.inner(), &name, &password).await {
+                Ok(id) => {
+                    let db2 = state.db.clone();
+                    let account = blocking(move || accounts::by_id(&db2, &id))
+                        .await
+                        .map_err(|e| AppError::new("internal", e.to_string()))?
+                        .ok_or_else(|| AppError::new("bad_file", "the restored account is missing"))?;
+                    state.lock.set_locked(false);
+                    set_current(&state, Some(account.clone()));
+                    Ok(account)
+                }
+                // In the cloud but never synced: a fresh library, the same account.
+                Err(e) if e.code == "no_sync" => {
+                    let db2 = state.db.clone();
+                    let (n, pw2) = (name.clone(), password.clone());
+                    let created = blocking(move || accounts::create(&db2, &n, &pw2, keep)).await?;
+                    online::sign_in(state.inner(), &created.account.id, &name, &password).await?;
+                    state.lock.set_locked(false);
+                    set_current(&state, Some(created.account.clone()));
+                    Ok(created.account)
+                }
+                Err(e) => Err(e),
+            }
+        }
+        Err(e) => Err(e),
     }
-    set_current(&state, Some(account.clone()));
-    Ok(account)
+}
+
+/// A forgotten password: the name, the recovery code and a new password. The code is spent
+/// by this — a fresh one comes back and has to be saved again. When the account is in the
+/// cloud, the reset runs through it (from any PC, even one that never saw this account),
+/// and what was synced there stays readable through the code.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reset {
+    pub account: Account,
+    pub recovery_key: String,
 }
 
 #[tauri::command]
-pub async fn reset_password(state: St<'_>, name: String, recovery_key: String, new_password: String) -> AppResult<Account> {
+pub async fn reset_password(state: St<'_>, name: String, recovery_key: String, new_password: String) -> AppResult<Reset> {
+    let new_code = accounts::new_recovery_key();
     let db = state.db.clone();
-    let new_pw = new_password.clone();
-    let account = blocking(move || accounts::reset_password(&db, &name, &recovery_key, &new_pw)).await?;
+    let local = blocking({
+        let (db, n) = (db.clone(), name.clone());
+        move || accounts::by_name(&db, &n)
+    })
+    .await
+    .map_err(|e| AppError::new("internal", e.to_string()))?;
+    let linked = local.as_ref().and_then(|a| online::username(&state.db, &a.id));
+
+    // In the cloud first, so the local and cloud passwords can never drift apart.
+    let cloud = online::available(&state.db) && (local.is_none() || linked.is_some());
+    let (shown, token, key, old_key) = if cloud {
+        online::reset_password(state.inner(), &name, &recovery_key, &new_password, &new_code).await?
+    } else {
+        (String::new(), String::new(), [0u8; 32], None)
+    };
+
+    let account = match local {
+        Some(_) => {
+            let code_for_local = new_code.clone();
+            let account = blocking(move || accounts::reset_password(&db, &name, &recovery_key, &new_password, &code_for_local))
+                .await
+                .map_err(|e| AppError::new("internal", e.to_string()))?;
+            if cloud {
+                online::adopt(state.inner(), &account.id, &shown, &token, &key)?;
+                online::sync_soon(state.inner(), &account.id);
+            }
+            account
+        }
+        None => {
+            // Not in the cloud either (or no server): there is nothing to reset.
+            if !cloud {
+                return Err(AppError::new("no_account", ""));
+            }
+            match old_key {
+                Some(old_key) => {
+                    let id = online::pull_library(state.inner(), &token, &old_key).await?;
+                    accounts::set_password(&db, &id, &new_password)?;
+                    accounts::set_recovery_key(&db, &id, &new_code)?;
+                    accounts::remember_signed_in(&db, &id)?;
+                    online::adopt(state.inner(), &id, &shown, &token, &key)?;
+                    online::sync_soon(state.inner(), &id);
+                    blocking(move || accounts::by_id(&db, &id))
+                        .await
+                        .map_err(|e| AppError::new("internal", e.to_string()))?
+                        .ok_or_else(|| AppError::new("bad_file", "the restored account is missing"))?
+                }
+                None => {
+                    let created = blocking({
+                        let (db, n, pw) = (db.clone(), name.clone(), new_password.clone());
+                        move || accounts::create(&db, &n, &pw, true)
+                    })
+                    .await
+                    .map_err(|e| AppError::new("internal", e.to_string()))?;
+                    accounts::set_recovery_key(&db, &created.account.id, &new_code)?;
+                    online::adopt(state.inner(), &created.account.id, &shown, &token, &key)?;
+                    created.account
+                }
+            }
+        },
+    };
     state.lock.set_locked(false);
-    // The saved online keys came from the old password; remaking the password remakes them.
-    if let Some(name) = online::pending(&state.db, &account.id) {
-        online::prepare(state.inner(), &account.id, &name, &new_password).await;
-    }
     set_current(&state, Some(account.clone()));
-    Ok(account)
+    Ok(Reset { account, recovery_key: new_code })
 }
 
 #[tauri::command]
@@ -404,7 +495,7 @@ pub async fn account_change_password(state: St<'_>, current_password: String, ne
     blocking(move || accounts::change_password(&db, &id2, &cur, &new_pw)).await?;
     // The saved online keys came from the old password; remake them with the new one.
     if let Some(name) = online::pending(&state.db, &id) {
-        online::prepare(state.inner(), &id, &name, &new_password).await;
+        online::prepare(state.inner(), &id, &name, &new_password, None).await;
     }
     Ok(())
 }
@@ -412,8 +503,13 @@ pub async fn account_change_password(state: St<'_>, current_password: String, ne
 #[tauri::command]
 pub async fn account_new_recovery_key(state: St<'_>, password: String) -> AppResult<String> {
     let id = current(&state)?.id;
-    let db = state.db.clone();
-    blocking(move || accounts::renew_recovery_key(&db, &id, &password)).await
+    let (db, id2) = (state.db.clone(), id.clone());
+    let key = blocking(move || accounts::renew_recovery_key(&db, &id2, &password)).await?;
+    // The cloud keeps the same code (hashed), so a reset works from any PC.
+    if online::username(&state.db, &id).is_some() {
+        online::set_recovery(state.inner(), &id, &key).await?;
+    }
+    Ok(key)
 }
 
 // ---- app lock ------------------------------------------------------------------------------

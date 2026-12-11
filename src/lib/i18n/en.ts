@@ -1309,8 +1309,8 @@ export const en = {
   "online.noFriendsTitle": "No friends yet",
   "online.noFriendsBody": "Add someone in Settings → Online to see what they play.",
   "online.openSettings": "Open settings",
-  "auth.restoreOnline": "Restore from Relay Online",
-  "auth.restoreOnlineSub": "Sign in with your online name to get your library on this PC.",
+  "auth.newCodeTitle": "Save your new recovery key",
+  "auth.newCodeBody": "Your password changed, so the code you used is spent: this one is the only key into your account now. Keep it somewhere safe. It won't be shown again.",
 } as const;
 
 export type Key = keyof typeof en;

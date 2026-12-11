@@ -1297,6 +1297,6 @@ export const it: Record<Key, string> = {
   "online.noFriendsTitle": "Ancora nessun amico",
   "online.noFriendsBody": "Aggiungi qualcuno in Impostazioni → Online per vedere cosa ascolta.",
   "online.openSettings": "Apri le impostazioni",
-  "auth.restoreOnline": "Ripristina da Relay Online",
-  "auth.restoreOnlineSub": "Accedi con il tuo nome online per portare la libreria su questo PC.",
+  "auth.newCodeTitle": "Salva la tua nuova chiave di recupero",
+  "auth.newCodeBody": "La tua password è cambiata, quindi il codice usato è speso: questa è l'unica chiave del tuo account ora. Conservalo in un luogo sicuro. Non verrà mostrata di nuovo.",
 };

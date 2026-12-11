@@ -1297,6 +1297,6 @@ export const tr: Record<Key, string> = {
   "online.noFriendsTitle": "Henüz arkadaş yok",
   "online.noFriendsBody": "Kimin ne dinlediğini görmek için Ayarlar → Çevrimiçi bölümünde birini ekle.",
   "online.openSettings": "Ayarları aç",
-  "auth.restoreOnline": "Relay Online'dan geri yükle",
-  "auth.restoreOnlineSub": "Çevrimiçi adınla giriş yap, kitaplığın bu bilgisayara gelsin.",
+  "auth.newCodeTitle": "Yeni kurtarma anahtarını sakla",
+  "auth.newCodeBody": "Şifren değişti, bu yüzden kullandığın kod geçersiz: artık hesabına açılan tek anahtar bu. Güvenli bir yerde sakla. Bir daha gösterilmeyecek.",
 };

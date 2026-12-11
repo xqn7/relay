@@ -1310,6 +1310,6 @@ export const de: Record<Key, string> = {
   "online.noFriendsTitle": "Noch keine Freunde",
   "online.noFriendsBody": "Füge unter Einstellungen → Online jemanden hinzu, um zu sehen, was er hört.",
   "online.openSettings": "Einstellungen öffnen",
-  "auth.restoreOnline": "Von Relay Online wiederherstellen",
-  "auth.restoreOnlineSub": "Melde dich mit deinem Online-Namen an, um deine Bibliothek auf diesen PC zu holen.",
+  "auth.newCodeTitle": "Bewahre deinen neuen Wiederherstellungsschlüssel auf",
+  "auth.newCodeBody": "Dein Passwort hat sich geändert, damit ist der benutzte Code verbraucht: Nur noch dieser hier öffnet dein Konto. Bewahre ihn sicher auf. Er wird nicht mehr gezeigt.",
 };

@@ -177,14 +177,19 @@ pub fn derived_name(display: &str) -> Option<String> {
     valid_username(&n).then_some(n)
 }
 
-/// Saves what finishing the online account later needs: the name and the two keys
-/// derived from the password. They wait in the Credential Manager (where the session
-/// token lives anyway) until the server can be reached; the password itself is never
-/// kept on disk.
-pub async fn prepare(state: &AppState, account: &str, name: &str, password: &str) {
+/// Saves what finishing the online account later needs: the name and the keys derived
+/// from the password, plus the recovery code's hash and the wrapped sync key, so the
+/// account made later can still be reset from any PC. They wait in the Credential Manager
+/// (where the session token lives anyway) until the server can be reached; the password
+/// itself is never kept on disk.
+pub async fn prepare(state: &AppState, account: &str, name: &str, password: &str, recovery_code: Option<&str>) {
     let name = name.trim();
     let Ok((auth, key)) = keys(name, password).await else { return };
-    let _ = crate::secrets::set(&pending_secret(account), &format!("{auth}:{}", hex(&key)));
+    let (code, wrap) = match recovery_code {
+        Some(c) => (code_key(c), hex(&wrap_key(name, c, &key))),
+        None => (String::new(), String::new()),
+    };
+    let _ = crate::secrets::set(&pending_secret(account), &format!("{auth}:{}:{code}:{wrap}", hex(&key)));
     let _ = state.db.device_set(&pending_setting(account), name);
 }
 
@@ -204,9 +209,16 @@ pub async fn finish_pending(state: &AppState, account: &str) -> Option<String> {
     }
     let name = pending(&state.db, account)?;
     let stored = crate::secrets::get(&pending_secret(account))?;
-    let (auth, key) = stored.split_once(':')?;
+    let parts: Vec<&str> = stored.split(':').collect();
+    let (auth, key) = (parts.first().copied()?, parts.get(1).copied()?);
     let key = unhex(key)?;
-    match register_with(state, account, &name, auth, key.try_into().ok()?).await {
+    // A sign-up saved before recovery went to the cloud has no code here; its account
+    // simply registers without one.
+    let recovery = match (parts.get(2).copied(), parts.get(3).copied()) {
+        (Some(c), Some(w)) if !c.is_empty() && !w.is_empty() => Some((c.to_string(), w.to_string())),
+        _ => None,
+    };
+    match register_with(state, account, &name, auth, key.try_into().ok()?, recovery).await {
         Ok(shown) => {
             clear_pending(state, account);
             Some(shown)
@@ -368,18 +380,31 @@ pub async fn username_free(state: &AppState, name: &str) -> AppResult<bool> {
 }
 
 /// Creates the online account (at sign-up, or later from Settings) and links it to `account`.
-pub async fn register(state: &AppState, account: &str, name: &str, password: &str) -> AppResult<String> {
+/// The recovery code, when given, goes to the server as a hash plus the sync key wrapped
+/// with it — that is what makes a password reset work from any PC.
+pub async fn register(state: &AppState, account: &str, name: &str, password: &str, recovery_code: Option<&str>) -> AppResult<String> {
     if !valid_username(name) {
         return Err(AppError::new("bad_username", ""));
     }
     let name = name.trim().to_string();
     let (auth, key) = keys(&name, password).await?;
-    register_with(state, account, &name, &auth, key).await
+    let recovery = recovery_code.map(|c| (code_key(c), hex(&wrap_key(&name, c, &key))));
+    register_with(state, account, &name, &auth, key, recovery).await
 }
 
 /// Registers with keys already made (saved at sign-up). The password is never needed here.
-async fn register_with(state: &AppState, account: &str, name: &str, auth: &str, key: [u8; 32]) -> AppResult<String> {
-    let r = call(state, Method::POST, "/v1/account/register", None, Some(json!({ "username": name, "authKey": auth }))).await?;
+async fn register_with(state: &AppState, account: &str, name: &str, auth: &str, key: [u8; 32], recovery: Option<(String, String)>) -> AppResult<String> {
+    let r = call(
+        state,
+        Method::POST,
+        "/v1/account/register",
+        None,
+        Some(match recovery {
+            Some((code, wrap)) => json!({ "username": name, "authKey": auth, "recoveryKey": code, "recoveryWrap": wrap }),
+            None => json!({ "username": name, "authKey": auth }),
+        }),
+    )
+    .await?;
     let token = r["token"].as_str().ok_or_else(|| AppError::new("bad_response", "no token"))?;
     let shown = r["username"].as_str().unwrap_or(name).to_string();
     remember(state, account, &shown, token, &key)?;
@@ -403,6 +428,80 @@ async fn keys(name: &str, password: &str) -> AppResult<(String, [u8; 32])> {
     tokio::task::spawn_blocking(move || Ok((auth_key(&n, &p)?, sync_key(&n, &p)?)))
         .await
         .map_err(|e| AppError::new("internal", e.to_string()))?
+}
+
+/// The recovery code as the server stores it: cleaned the way it's typed, then hashed. The
+/// code is ~100 random bits, so a fast hash is enough (unlike the password's Argon2).
+fn code_key(code: &str) -> String {
+    let n: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
+    hex(&Sha256::digest(n))
+}
+
+/// Hides the sync key inside the server (which can't be trusted with readable keys): the
+/// key XORed with a key made from the recovery code. Only someone with the code gets the
+/// library back after a password reset.
+fn wrap_key(name: &str, code: &str, sync: &[u8; 32]) -> [u8; 32] {
+    let mask = derive(name, code, "recovery").expect("recovery key derivation");
+    let mut out = [0u8; 32];
+    for (i, (a, b)) in out.iter_mut().zip(sync.iter().zip(mask.iter())) {
+        *i = a ^ b;
+    }
+    out
+}
+
+/// The reverse: the sync key, back out of the wrap with the code it was hidden with.
+fn unwrap_key(name: &str, code: &str, wrap: &[u8]) -> Option<[u8; 32]> {
+    let mask = derive(name, code, "recovery").ok()?;
+    if wrap.len() != 32 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, (w, m)) in out.iter_mut().zip(wrap.iter().zip(mask.iter())) {
+        *i = w ^ m;
+    }
+    Some(out)
+}
+
+/// Resets the password with the recovery code, on the server, from any PC. Returns the
+/// account's shown name, the new session token and sync key, plus the old sync key
+/// unwrapped with the code (when the account kept its library wrapped there), so what was
+/// synced stays readable.
+pub async fn reset_password(state: &AppState, name: &str, code: &str, new_password: &str, new_code: &str) -> AppResult<(String, String, [u8; 32], Option<[u8; 32]>)> {
+    let name = name.trim().to_string();
+    let (auth, key) = keys(&name, new_password).await?;
+    let r = call(
+        state,
+        Method::POST,
+        "/v1/account/reset",
+        None,
+        Some(json!({
+            "username": name,
+            "recoveryKey": code_key(code),
+            "newAuthKey": auth,
+            "newRecoveryKey": code_key(new_code),
+            "recoveryWrap": hex(&wrap_key(&name, new_code, &key)),
+        })),
+    )
+    .await?;
+    let token = r["token"].as_str().ok_or_else(|| AppError::new("bad_response", "no token"))?.to_string();
+    let shown = r["username"].as_str().unwrap_or(name.as_str()).to_string();
+    let old_key = r["oldWrap"].as_str().and_then(unhex).and_then(|w| unwrap_key(&name, code, &w));
+    Ok((shown, token, key, old_key))
+}
+
+/// Links a local account to the session a reset (or a cloud sign-in) just made.
+pub fn adopt(state: &AppState, account: &str, name: &str, token: &str, key: &[u8; 32]) -> AppResult<()> {
+    remember(state, account, name, token, key)
+}
+
+/// A new recovery code, set by a signed-in PC (Settings renews it after the password check).
+pub async fn set_recovery(state: &Arc<AppState>, account: &str, code: &str) -> AppResult<()> {
+    let name = username(&state.db, account).ok_or_else(|| AppError::new("no_user", "not linked"))?;
+    let key = unhex(&crate::secrets::get(&key_name(account)).ok_or_else(|| AppError::new("no_user", "no sync key"))?)
+        .and_then(|k| <[u8; 32]>::try_from(k).ok())
+        .ok_or_else(|| AppError::new("no_user", "bad sync key"))?;
+    call_as(state, account, Method::PUT, "/v1/account/recovery", Some(json!({ "recoveryKey": code_key(code), "recoveryWrap": hex(&wrap_key(&name, code, &key)) }))).await?;
+    Ok(())
 }
 
 pub async fn sign_out(state: &AppState, account: &str) {
@@ -628,17 +727,23 @@ pub async fn restore(state: &AppState, name: &str, password: &str) -> AppResult<
     let r = call(state, Method::POST, "/v1/account/login", None, Some(json!({ "username": name, "authKey": auth }))).await?;
     let token = r["token"].as_str().ok_or_else(|| AppError::new("bad_response", "no token"))?.to_string();
     let shown = r["username"].as_str().unwrap_or(&name).to_string();
+    let account = pull_library(state, &token, &key).await?;
+    remember(state, &account, &shown, &token, &key)?;
+    Ok(account)
+}
+
+/// Downloads the synced library and restores it. Returns the account id inside it.
+pub async fn pull_library(state: &AppState, token: &str, key: &[u8; 32]) -> AppResult<String> {
     let url = format!("{}/v1/sync", base(&state.db)?);
-    let resp = state.http.client.get(&url).bearer_auth(&token).timeout(Duration::from_secs(60)).send().await?;
+    let resp = state.http.client.get(&url).bearer_auth(token).timeout(Duration::from_secs(60)).send().await?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(AppError::new("no_sync", "nothing synced yet"));
     }
     crate::http::check_status(&resp)?;
     let blob = resp.bytes().await?;
-    let backup: Value = serde_json::from_slice(&open(&key, &blob)?).map_err(|_| AppError::new("bad_file", "not a Relay library"))?;
+    let backup: Value = serde_json::from_slice(&open(key, &blob)?).map_err(|_| AppError::new("bad_file", "not a Relay library"))?;
     let account = backup["tables"]["accounts"][0]["id"].as_str().ok_or_else(|| AppError::new("bad_file", "no account in the library"))?.to_string();
     crate::backup::restore(&state.db, &backup)?;
-    remember(state, &account, &shown, &token, &key)?;
     Ok(account)
 }
 

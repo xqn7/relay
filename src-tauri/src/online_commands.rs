@@ -53,7 +53,7 @@ pub async fn online_username_free(state: St<'_>, username: String) -> AppResult<
 pub async fn online_register(state: St<'_>, username: String, password: String) -> AppResult<String> {
     let id = current(&state)?.id;
     check_password(&state, &id, &password).await?;
-    let name = online::register(&state, &id, &username, &password).await?;
+    let name = online::register(&state, &id, &username, &password, None).await?;
     online::sync_soon(state.inner(), &id);
     Ok(name)
 }
@@ -69,7 +69,7 @@ pub async fn online_finish(state: St<'_>, password: String) -> AppResult<String>
         Some(n) => n,
         None => online::derived_name(&account.display_name).ok_or_else(|| AppError::new("bad_username", ""))?,
     };
-    online::register(&state, &id, &name, &password).await?;
+    online::register(&state, &id, &name, &password, None).await?;
     online::clear_pending(state.inner(), &id);
     online::sync_soon(state.inner(), &id);
     Ok(name)
@@ -145,24 +145,6 @@ pub async fn online_set_sync(state: St<'_>, on: bool) -> AppResult<()> {
 #[tauri::command]
 pub async fn online_sync_now(state: St<'_>) -> AppResult<i64> {
     online::upload(&state, &current(&state)?.id).await
-}
-
-/// The sign-in screen on a new PC: restores the library synced under this username, then
-/// signs in to it. Works signed out.
-#[tauri::command]
-pub async fn online_restore(state: St<'_>, username: String, password: String) -> AppResult<crate::accounts::Account> {
-    let account = online::restore(&state, &username, &password).await?;
-    let db = state.db.clone();
-    let id = account.clone();
-    let restored = tokio::task::spawn_blocking(move || crate::accounts::by_id(&db, &id))
-        .await
-        .map_err(|e| AppError::new("internal", e.to_string()))??
-        .ok_or_else(|| AppError::new("bad_file", "the restored account is missing"))?;
-    crate::accounts::remember_signed_in(&state.db, &restored.id)?;
-    crate::commands::set_signed_in(&state, restored.clone());
-    crate::storage::sync(state.inner());
-    crate::backup::schedule(state.inner());
-    Ok(restored)
 }
 
 #[tauri::command]

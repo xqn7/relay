@@ -39,3 +39,6 @@ Thumbs.db
 server/.dev.vars
 server/.dev.vars.*
 server/url.txt
+
+# Your own Cloudflare account: ids, database, KV. Copy wrangler.toml.example over it.
+server/wrangler.toml

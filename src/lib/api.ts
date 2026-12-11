@@ -451,7 +451,7 @@ export const api = {
     invoke<{ account: Account; recoveryKey: string; onlineError: string | null }>("sign_up", { name, username, password, keep }),
   signIn: (name: string, password: string, keep: boolean) => invoke<Account>("sign_in", { name, password, keep }),
   resetPassword: (name: string, recoveryKey: string, newPassword: string) =>
-    invoke<Account>("reset_password", { name, recoveryKey, newPassword }),
+    invoke<{ account: Account; recoveryKey: string }>("reset_password", { name, recoveryKey, newPassword }),
   signOut: () => invoke<void>("sign_out"),
 
   settingsLoad: () => invoke<{ account: Record<string, unknown>; device: Record<string, unknown> }>("settings_load"),
@@ -660,7 +660,6 @@ export const api = {
   onlineFriend: (action: "add" | "accept" | "remove", username: string) => invoke<void>("online_friend", { action, username }),
   onlineSetSync: (on: boolean) => invoke<void>("online_set_sync", { on }),
   onlineSyncNow: () => invoke<number>("online_sync_now"),
-  onlineRestore: (username: string, password: string) => invoke<Account>("online_restore", { username, password }),
   onlineRoomCreate: () => invoke<string>("online_room_create"),
   onlineRoomSocket: (code: string) => invoke<string>("online_room_socket", { code }),
   onlineRoomSet: (code: string | null) => invoke<void>("online_room_set", { code }),

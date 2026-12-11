@@ -33,6 +33,28 @@ pub fn by_id(db: &Db, id: &str) -> AppResult<Option<Account>> {
     db.with(|c| c.query_row(&format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE id=?1"), [id], account_row).optional())
 }
 
+/// The account signed in with this name, if this PC knows it.
+pub fn by_name(db: &Db, name: &str) -> AppResult<Option<Account>> {
+    db.with(|c| c.query_row(&format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE email=?1"), [&normalize_name(name)], account_row).optional())
+}
+
+/// For an account restored from the cloud after a password reset: this PC gets the new
+/// password directly (the recovery code that authorized the reset proved it).
+pub fn set_password(db: &Db, account_id: &str, password: &str) -> AppResult<()> {
+    validate_password(password)?;
+    let pw_hash = hash(password)?;
+    db.with(|c| c.execute("UPDATE accounts SET password_hash=?1, updated_at=?2 WHERE id=?3", params![pw_hash, now_secs(), account_id]))?;
+    Ok(())
+}
+
+/// Puts a recovery code on an account that has none (a fresh account on a new PC), or
+/// replaces it. The old one stops working.
+pub fn set_recovery_key(db: &Db, account_id: &str, code: &str) -> AppResult<()> {
+    let rk_hash = hash(&normalize_recovery_key(code))?;
+    db.with(|c| c.execute("UPDATE accounts SET recovery_hash=?1, updated_at=?2 WHERE id=?3", params![rk_hash, now_secs(), account_id]))?;
+    Ok(())
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Created {
@@ -63,7 +85,7 @@ pub fn is_valid_name(name: &str) -> bool {
 }
 
 /// 20 characters from an unambiguous alphabet, grouped for reading aloud / writing down.
-fn new_recovery_key() -> String {
+pub fn new_recovery_key() -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let bytes = random_bytes::<20>();
     let chars: Vec<char> = bytes.iter().map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char).collect();
@@ -128,7 +150,9 @@ pub fn sign_in(db: &Db, name: &str, password: &str, keep_signed_in: bool) -> App
     Ok(account)
 }
 
-pub fn reset_password(db: &Db, name: &str, recovery_key: &str, new_password: &str) -> AppResult<Account> {
+/// A forgotten password, reset with the recovery code. The code is spent here: `new_code`
+/// replaces it (the same code goes to the server when the account is linked there).
+pub fn reset_password(db: &Db, name: &str, recovery_key: &str, new_password: &str, new_code: &str) -> AppResult<Account> {
     let name = normalize_name(name);
     validate_password(new_password)?;
     let row: Option<(Account, String)> = db.with(|c| {
@@ -145,11 +169,11 @@ pub fn reset_password(db: &Db, name: &str, recovery_key: &str, new_password: &st
     if !verify(&normalize_recovery_key(recovery_key), &stored) {
         return Err(AppError::new("wrong_recovery_key", ""));
     }
-    let pw_hash = hash(new_password)?;
+    let (pw_hash, rk_hash) = (hash(new_password)?, hash(&normalize_recovery_key(new_code))?);
     db.with(|c| {
         c.execute(
-            "UPDATE accounts SET password_hash=?1, updated_at=?2 WHERE id=?3",
-            params![pw_hash, now_secs(), account.id],
+            "UPDATE accounts SET password_hash=?1,recovery_hash=?2,updated_at=?3 WHERE id=?4",
+            params![pw_hash, rk_hash, now_secs(), account.id],
         )
     })?;
     remember(db, &account, true)?;
@@ -262,8 +286,12 @@ mod tests {
         assert!(remembered(&db).unwrap().is_none());
 
         let key = created.recovery_key.to_lowercase().replace('-', " ");
-        assert_eq!(reset_password(&db, "sam", "AAAA", "newpassword").unwrap_err().code, "wrong_recovery_key");
-        reset_password(&db, "sam", &key, "newpassword").unwrap();
+        assert_eq!(reset_password(&db, "sam", "AAAA", "newpassword", "NEW-CODE-1234-5678-ABCD").unwrap_err().code, "wrong_recovery_key");
+        reset_password(&db, "sam", &key, "newpassword", "NEW-CODE-1234-5678-ABCD").unwrap();
         sign_in(&db, "sam", "newpassword", true).unwrap();
+        // The old code is spent: the new one is the only one in town.
+        assert_eq!(reset_password(&db, "sam", &key, "again12345", "NEW-CODE-1234-5678-ABCD").unwrap_err().code, "wrong_recovery_key");
+        reset_password(&db, "sam", "NEW-CODE-1234-5678-ABCD", "again12345", "NEXT-CODE-1234-5678-ABCD").unwrap();
+        sign_in(&db, "sam", "again12345", true).unwrap();
     }
 }

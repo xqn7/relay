@@ -459,7 +459,6 @@ pub fn run() {
             online_commands::online_friend,
             online_commands::online_set_sync,
             online_commands::online_sync_now,
-            online_commands::online_restore,
             online_commands::online_room_create,
             online_commands::online_room_socket,
             online_commands::online_room_set,
