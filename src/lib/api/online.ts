@@ -1,7 +1,7 @@
-// Relay Online: the account friends add, the server, activity, friends, the encrypted
-// library sync and the listen-together room.
+// Relay Online: the account friends add, the server, activity, friends, shares, taste,
+// the encrypted library sync and the listen-together room.
 import { invoke } from "@tauri-apps/api/core";
-import type { OnlineFriends, OnlineServer, OnlineStatus } from "./types";
+import type { OnlineFriends, OnlineServer, OnlineShare, OnlineStatus, OnlineTaste } from "./types";
 
 export const online = {
   onlineAvailable: () => invoke<boolean>("online_available"),
@@ -18,6 +18,11 @@ export const online = {
   onlineFriend: (action: "add" | "accept" | "remove", username: string) => invoke<void>("online_friend", { action, username }),
   onlineSetSync: (on: boolean) => invoke<void>("online_set_sync", { on }),
   onlineSyncNow: () => invoke<number>("online_sync_now"),
+  onlineShareSend: (username: string, track: unknown) => invoke<void>("online_share_send", { username, track }),
+  onlineShares: () => invoke<{ shares: OnlineShare[] }>("online_shares"),
+  onlineSharesClear: () => invoke<void>("online_shares_clear"),
+  onlineTaste: (username?: string) => invoke<OnlineTaste>("online_taste", { username: username ?? null }),
+  onlineEventsSocket: () => invoke<string>("online_events_socket"),
   onlineRoomCreate: () => invoke<string>("online_room_create"),
   onlineRoomSocket: (code: string) => invoke<string>("online_room_socket", { code }),
   onlineRoomSet: (code: string | null) => invoke<void>("online_room_set", { code }),

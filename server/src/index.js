@@ -6,9 +6,10 @@
 // encrypted on the PC with a second key from the same password, so they can't be read here.
 
 import { Room } from "./room.js";
+import { Events } from "./events.js";
 import { sharePage, adminPage } from "./pages.js";
 
-export { Room };
+export { Room, Events };
 
 const USERNAME = /^[a-z0-9][a-z0-9_.]{2,19}$/;
 const SESSION_IDLE_MS = 180 * 24 * 3600 * 1000;
@@ -173,6 +174,7 @@ async function route(request, env) {
   if (m === "POST" && path === "/v1/links") return createLink(request, env);
   if (m === "GET" && path.startsWith("/v1/links/")) return readLink(env, path.slice(10));
   if (m === "GET" && /^\/v1\/rooms\/[A-Z0-9]{6}\/ws$/.test(path)) return joinRoom(request, env, path.split("/")[3], url.searchParams.get("ticket"));
+  if (m === "GET" && path === "/v1/events/ws") return joinEvents(request, env, url.searchParams.get("ticket"));
 
   // Everything below needs a signed-in account.
   const user = await signedIn(request, env);
@@ -190,6 +192,12 @@ async function route(request, env) {
   if (m === "DELETE" && path === "/v1/activity") return clearActivity(env, user);
   if (m === "PUT" && path === "/v1/sync") return putSync(request, env, user);
   if (m === "GET" && path === "/v1/sync") return getSync(env, user);
+  if (m === "POST" && path === "/v1/share") return shareTrack(request, env, user);
+  if (m === "GET" && path === "/v1/shares") return listShares(env, user);
+  if (m === "DELETE" && path === "/v1/shares") return clearShares(env, user);
+  if (m === "GET" && path === "/v1/taste") return tasteTop(env, user.id);
+  if (m === "GET" && /^\/v1\/taste\/[^/]+$/.test(path)) return tasteFriend(env, user, path.split("/")[3]);
+  if (m === "POST" && path === "/v1/events/ticket") return eventsTicket(env, user);
   if (m === "POST" && path === "/v1/rooms") return createRoom(env, user);
   if (m === "POST" && /^\/v1\/rooms\/[A-Z0-9]{6}\/ticket$/.test(path)) return roomTicket(env, user, path.split("/")[3]);
   return json({ error: "not_found" }, 404);
@@ -341,6 +349,8 @@ async function deleteAccount(env, user) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM friends WHERE a=? OR b=?").bind(user.id, user.id),
     env.DB.prepare("DELETE FROM activity WHERE user_id=?").bind(user.id),
+    env.DB.prepare("DELETE FROM taste WHERE user_id=?").bind(user.id),
+    env.DB.prepare("DELETE FROM shares WHERE receiver=?").bind(user.id),
     env.DB.prepare("DELETE FROM rooms WHERE host_id=?").bind(user.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id),
     env.DB.prepare("DELETE FROM users WHERE id=?").bind(user.id),
@@ -415,9 +425,11 @@ async function requestFriend(request, env, user) {
   if (existing) {
     // They had already asked: asking back means yes.
     if (!existing.accepted && existing.requested_by !== user.id) await env.DB.prepare("UPDATE friends SET accepted=1 WHERE a=? AND b=?").bind(a, b).run();
+    await notify(env, other.id, { type: "friends" });
     return json({ ok: true, accepted: !!existing.accepted || existing.requested_by !== user.id });
   }
   await env.DB.prepare("INSERT INTO friends(a,b,accepted,requested_by,created_at) VALUES(?,?,0,?,?)").bind(a, b, user.id, Date.now()).run();
+  await notify(env, other.id, { type: "friends" });
   return json({ ok: true, accepted: false });
 }
 
@@ -426,6 +438,7 @@ async function acceptFriend(request, env, user) {
   const [a, b] = pair(user.id, other.id);
   const r = await env.DB.prepare("UPDATE friends SET accepted=1 WHERE a=? AND b=? AND requested_by<>?").bind(a, b, user.id).run();
   if (!r.meta.changes) fail("no_request", 404);
+  await notify(env, other.id, { type: "friends" });
   return json({ ok: true });
 }
 
@@ -434,6 +447,7 @@ async function removeFriend(request, env, user) {
   const other = await userByName(env, (await body(request)).username);
   const [a, b] = pair(user.id, other.id);
   await env.DB.prepare("DELETE FROM friends WHERE a=? AND b=?").bind(a, b).run();
+  await notify(env, other.id, { type: "friends" });
   return json({ ok: true });
 }
 
@@ -454,6 +468,7 @@ async function putActivity(request, env, user) {
   const rawStarted = Number.isFinite(b.startedAt) ? Math.floor(b.startedAt) : now;
   const started = Math.max(now - 24 * 3600 * 1000, Math.min(now + 10 * 1000, rawStarted));
   const duration = Number.isFinite(b.durationMs) ? Math.max(0, Math.min(Math.floor(b.durationMs), 24 * 3600 * 1000)) : 0;
+  const artist = text(b.artist, 300) ?? "";
   await env.DB.prepare(
     `INSERT INTO activity(user_id,title,artist,cover,link,playing,started_at,duration_ms,room,updated_at,source,source_id)
      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
@@ -461,14 +476,93 @@ async function putActivity(request, env, user) {
        playing=excluded.playing, started_at=excluded.started_at, duration_ms=excluded.duration_ms, room=excluded.room,
        updated_at=excluded.updated_at, source=excluded.source, source_id=excluded.source_id`,
   )
-    .bind(user.id, title, text(b.artist, 300) ?? "", cover, link, b.playing ? 1 : 0, started, duration, room, now, source, sourceId)
+    .bind(user.id, title, artist, cover, link, b.playing ? 1 : 0, started, duration, room, now, source, sourceId)
     .run();
+  // What this account plays builds its taste, and pokes friends' pages so they stay live.
+  if (artist) {
+    await env.DB.prepare(
+      `INSERT INTO taste(user_id,artist,plays,last) VALUES(?,?,1,?) ON CONFLICT(user_id,artist) DO UPDATE SET plays=plays+1, last=excluded.last`,
+    )
+      .bind(user.id, artist, now)
+      .run();
+  }
+  for (const id of await friendIds(env, user.id)) await notify(env, id, { type: "activity" });
   return json({ ok: true });
 }
 
 async function clearActivity(env, user) {
   await env.DB.prepare("DELETE FROM activity WHERE user_id=?").bind(user.id).run();
+  for (const id of await friendIds(env, user.id)) await notify(env, id, { type: "activity" });
   return json({ ok: true });
+}
+
+// ---- songs shared between friends ------------------------------------------------------------
+
+/** Sends a song to a friend: it lands in their Relay's "shared with you" list. */
+async function shareTrack(request, env, user) {
+  const b = await body(request);
+  const other = await userByName(env, b.username);
+  if (other.id === user.id) fail("self");
+  const title = text(b.title, 300);
+  if (!title) fail("bad_request");
+  const [a, c] = pair(user.id, other.id);
+  const areFriends = await env.DB.prepare("SELECT 1 FROM friends WHERE a=? AND b=? AND accepted=1").bind(a, c).first();
+  if (!areFriends) fail("no_friend", 404);
+  const source = typeof b.source === "string" && /^[a-z]{2,12}$/.test(b.source) ? b.source : null;
+  const sourceId = typeof b.sourceId === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(b.sourceId) ? b.sourceId : null;
+  const cover = typeof b.cover === "string" && /^https:\/\/[^\s]{1,800}$/.test(b.cover) ? b.cover : null;
+  const r = await env.DB.prepare(
+    "INSERT INTO shares(sender,receiver,source,source_id,title,artist,cover,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  )
+    .bind(user.display, other.id, source, sourceId, title, text(b.artist, 300) ?? "", cover, Date.now())
+    .run();
+  await notify(env, other.id, { type: "share" });
+  return json({ id: r.meta.last_row_id });
+}
+
+/** The songs friends sent this account, newest first. */
+async function listShares(env, user) {
+  const rows = await env.DB.prepare(
+    "SELECT id, sender, source, source_id AS sourceId, title, artist, cover, created_at AS createdAt FROM shares WHERE receiver=? ORDER BY id DESC LIMIT 50",
+  )
+    .bind(user.id)
+    .all();
+  return json({ shares: rows.results });
+}
+
+async function clearShares(env, user) {
+  await env.DB.prepare("DELETE FROM shares WHERE receiver=?").bind(user.id).run();
+  return json({ ok: true });
+}
+
+// ---- taste -----------------------------------------------------------------------------------
+
+const TOP_ARTISTS = 20;
+
+/** This account's most played artists. */
+function tasteTop(env, userId) {
+  return readTaste(env, userId, userId);
+}
+
+/** A friend's most played artists, but only while they share what they play. */
+async function tasteFriend(env, user, raw) {
+  const other = await userByName(env, raw);
+  if (other.id === user.id) return tasteTop(env, user.id);
+  const [a, b] = pair(user.id, other.id);
+  const areFriends = await env.DB.prepare("SELECT 1 FROM friends WHERE a=? AND b=? AND accepted=1").bind(a, b).first();
+  if (!areFriends) fail("no_friend", 404);
+  const otherUser = await env.DB.prepare("SELECT activity_on FROM users WHERE id=?").bind(other.id).first();
+  if (!otherUser?.activity_on) return json({ artists: [] });
+  return readTaste(env, user.id, other.id);
+}
+
+async function readTaste(env, _viewerId, ofUserId) {
+  const rows = await env.DB.prepare(
+    "SELECT artist, plays FROM taste WHERE user_id=? ORDER BY plays DESC LIMIT ?",
+  )
+    .bind(ofUserId, TOP_ARTISTS)
+    .all();
+  return json({ artists: rows.results });
 }
 
 // ---- sync (encrypted on the PC; opaque here) -------------------------------------------------
@@ -626,4 +720,45 @@ async function joinRoom(request, env, code, ticket) {
   const forward = new Request(request.url, request);
   forward.headers.set("x-user", data.u);
   return stub.fetch(forward);
+}
+
+// ---- live pushes ------------------------------------------------------------------------------
+
+/** A short ticket for the events socket, like rooms: never the account token. */
+async function eventsTicket(env, user) {
+  const claim = base64url(new TextEncoder().encode(JSON.stringify({ u: user.id, e: Date.now() + TICKET_MS })));
+  return json({ ticket: `${claim}.${await hmac(env, claim)}` });
+}
+
+async function joinEvents(request, env, ticket) {
+  if (request.headers.get("upgrade") !== "websocket") fail("bad_request", 426);
+  const [claim, sig] = (ticket || "").split(".");
+  if (!claim || !sig || !(await verifyHmac(env, claim, sig))) fail("forbidden", 403);
+  let data;
+  try {
+    data = JSON.parse(atob(claim.replaceAll("-", "+").replaceAll("_", "/")));
+  } catch {
+    fail("forbidden", 403);
+  }
+  if (!data.u || data.e < Date.now()) fail("forbidden", 403);
+  const stub = env.EVENTS.get(env.EVENTS.idFromName(data.u));
+  const forward = new Request(request.url, request);
+  forward.headers.set("x-user", data.u);
+  return stub.fetch(forward);
+}
+
+/** Tells an account's open sockets something happened. Never fails the request that caused it. */
+async function notify(env, userId, message) {
+  if (!userId) return;
+  try {
+    await env.EVENTS.get(env.EVENTS.idFromName(userId)).fetch("https://events/notify", { method: "POST", body: JSON.stringify(message) });
+  } catch (e) {
+    console.error("notify failed", e);
+  }
+}
+
+/** The ids of everyone who shares this account's friends list. */
+async function friendIds(env, userId) {
+  const rows = await env.DB.prepare("SELECT CASE WHEN a=?1 THEN b ELSE a END AS id FROM friends WHERE (a=?1 OR b=?1) AND accepted=1").bind(userId).all();
+  return rows.results.map((r) => r.id);
 }

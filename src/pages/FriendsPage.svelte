@@ -33,6 +33,7 @@
     if (code === "too_many_tries" || code === "too_many") return t("online.tooManyTries");
     if (["service_error", "offline", "network", "timeout"].includes(code)) return t("online.serverUnreachable");
     if (code === "no_user") return t("online.noUser");
+    if (code === "no_friend") return t("online.notFriends");
     if (code === "online_signed_out") return t("online.signedOut");
     return t("error.generic");
   }
@@ -143,6 +144,25 @@
     }
   }
 
+  /** Joins the room a friend is in, right from their row. */
+  async function joinTheirRoom(code: string) {
+    try {
+      await online.joinRoom(code);
+      ui.toast(t("online.inRoom", { code }), "check");
+    } catch (e) {
+      ui.toast(accountErrorText(e), "alert");
+    }
+  }
+
+  // ---- shared with you ----
+
+  function playShare(id: number) {
+    const share = online.shares?.find((s) => s.id === id);
+    if (!share) return;
+    online.playShare(share);
+    ui.toast(t("online.sharedPlaying", { title: share.title }), "check");
+  }
+
   // ---- server ----
   let serverUrl = $state("");
   let serverError = $state("");
@@ -248,6 +268,9 @@
                   {#if friend.activity?.title}<span class="listening"><Icon name="music" size={12} />{friend.activity.title}</span>{/if}
                 </button>
                 <span class="buttons">
+                  {#if friend.activity?.room && friend.activity.room !== online.room.code}
+                    <Button variant="secondary" onclick={() => joinTheirRoom(friend.activity!.room!)}>{t("online.joinTheirRoom")}</Button>
+                  {/if}
                   <Button variant="ghost" onclick={() => friendAction("remove", friend.username)}>{t("online.remove")}</Button>
                 </span>
               </li>
@@ -257,6 +280,30 @@
           <p class="desc">{t("online.noFriends")}</p>
         {/if}
       </div>
+    </div>
+
+    <h3>{t("online.shared")}</h3>
+    <div class="card">
+      {#if online.shares?.length}
+        <ul class="requests">
+          {#each online.shares as share (share.id)}
+            <li>
+              <button class="name link" title={t("online.sharedPlay")} onclick={() => playShare(share.id)}>
+                {share.title}
+                {#if share.artist}<span class="listening"><Icon name="music" size={12} />{share.artist}</span>{/if}
+              </button>
+              <span class="buttons">
+                <span class="from">{t("online.sharedFrom", { name: share.sender })}</span>
+              </span>
+            </li>
+          {/each}
+        </ul>
+        <p class="note">
+          <button class="link clear" onclick={() => online.clearShares().catch(() => {})}>{t("online.sharedClear")}</button>
+        </p>
+      {:else}
+        <p class="desc">{t("online.sharedEmpty")}</p>
+      {/if}
     </div>
 
     <h3>{t("online.room")}</h3>
@@ -418,6 +465,23 @@
   }
   .name.link:hover {
     background: rgba(var(--ink), 0.08);
+    color: var(--accent);
+  }
+  .from {
+    font-size: var(--fs-xs);
+    color: var(--text-3);
+  }
+  .clear {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--fs-xs);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .clear:hover {
     color: var(--accent);
   }
   .listening {

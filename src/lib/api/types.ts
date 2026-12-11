@@ -411,6 +411,22 @@ export interface OnlineFriends {
   outgoing: string[];
 }
 
+/** A song a friend sent. `source` + `sourceId` say what to play. */
+export interface OnlineShare {
+  id: number;
+  sender: string;
+  source: string | null;
+  sourceId: string | null;
+  title: string;
+  artist: string;
+  cover: string | null;
+  createdAt: number;
+}
+
+export interface OnlineTaste {
+  artists: { artist: string; plays: number }[];
+}
+
 /** A song found by a line of its lyrics. */
 export interface LyricHit {
   title: string;

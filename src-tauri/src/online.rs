@@ -603,6 +603,60 @@ pub async fn friend_action(state: &AppState, account: &str, action: &str, name: 
     Ok(())
 }
 
+// ---- songs shared between friends ------------------------------------------------------------
+
+/// Sends a song to a friend: it lands in their "shared with you" list.
+pub async fn share_send(state: &AppState, account: &str, username: &str, track: &Value) -> AppResult<()> {
+    if !valid_username(username) {
+        return Err(AppError::new("no_user", ""));
+    }
+    call_as(
+        state,
+        account,
+        Method::POST,
+        "/v1/share",
+        Some(json!({
+            "username": username.trim(),
+            "source": track["source"],
+            "sourceId": track["sourceId"],
+            "title": track["title"],
+            "artist": track["artists"][0]["name"],
+            "cover": track["cover"],
+        })),
+    )
+    .await?;
+    Ok(())
+}
+
+/// The songs friends sent this account, newest first.
+pub async fn shares(state: &AppState, account: &str) -> AppResult<Value> {
+    call_as(state, account, Method::GET, "/v1/shares", None).await
+}
+
+/// Throws away every song that was shared with this account.
+pub async fn shares_clear(state: &AppState, account: &str) -> AppResult<()> {
+    call_as(state, account, Method::DELETE, "/v1/shares", None).await?;
+    Ok(())
+}
+
+/// The most played artists of this account, or of a friend when a name is given.
+pub async fn taste(state: &AppState, account: &str, username: Option<&str>) -> AppResult<Value> {
+    let path = match username {
+        Some(name) if valid_username(name) => format!("/v1/taste/{}", name.trim()),
+        _ => "/v1/taste".to_string(),
+    };
+    call_as(state, account, Method::GET, &path, None).await
+}
+
+/// The WebSocket address for live pushes ("friends changed", "a share arrived"):
+/// a one-minute ticket, never the token.
+pub async fn events_socket(state: &AppState, account: &str) -> AppResult<String> {
+    let r = call_as(state, account, Method::POST, "/v1/events/ticket", None).await?;
+    let ticket = r["ticket"].as_str().ok_or_else(|| AppError::new("bad_response", "no ticket"))?;
+    let ws = base(&state.db)?.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
+    Ok(format!("{ws}/v1/events/ws?ticket={}", crate::util::encode_query(ticket)))
+}
+
 // ---- activity (what friends see) -------------------------------------------------------------
 
 /// Called on a new song, play or pause. Sent shortly after, once, unless the session is private

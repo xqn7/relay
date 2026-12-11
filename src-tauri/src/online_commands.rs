@@ -131,6 +131,34 @@ pub async fn online_friend(state: St<'_>, action: String, username: String) -> A
     online::friend_action(&state, &current(&state)?.id, &action, &username).await
 }
 
+/// Sends the song to a friend. The track arrives as the page's JSON and is forwarded as-is.
+#[tauri::command]
+pub async fn online_share_send(state: St<'_>, username: String, track: serde_json::Value) -> AppResult<()> {
+    online::share_send(&state, &current(&state)?.id, &username, &track).await
+}
+
+#[tauri::command]
+pub async fn online_shares(state: St<'_>) -> AppResult<serde_json::Value> {
+    online::shares(&state, &current(&state)?.id).await
+}
+
+#[tauri::command]
+pub async fn online_shares_clear(state: St<'_>) -> AppResult<()> {
+    online::shares_clear(&state, &current(&state)?.id).await
+}
+
+/// The most played artists of this account, or of a friend when a name is given.
+#[tauri::command]
+pub async fn online_taste(state: St<'_>, username: Option<String>) -> AppResult<serde_json::Value> {
+    online::taste(&state, &current(&state)?.id, username.as_deref()).await
+}
+
+/// The address the page connects to for live pushes (a one-minute ticket).
+#[tauri::command]
+pub async fn online_events_socket(state: St<'_>) -> AppResult<String> {
+    online::events_socket(&state, &current(&state)?.id).await
+}
+
 #[tauri::command]
 pub async fn online_set_sync(state: St<'_>, on: bool) -> AppResult<()> {
     let id = current(&state)?.id;

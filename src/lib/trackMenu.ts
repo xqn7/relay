@@ -9,6 +9,7 @@ import { dialogs } from "./stores/dialogs.svelte";
 import { fail, library } from "./stores/library.svelte";
 import { menu, type MenuItem } from "./stores/menu.svelte";
 import { offline } from "./stores/offline.svelte";
+import { online } from "./stores/online.svelte";
 import { player } from "./stores/player.svelte";
 import { ui } from "./stores/ui.svelte";
 import { renderShareCard } from "./shareCard";
@@ -84,7 +85,34 @@ function shareItems(track: Track): MenuItem[] {
         }
       },
     },
+    {
+      label: t("share.sendFriend"),
+      icon: "users",
+      submenu: true,
+      action: () => {
+        // The list is asked for once, so a friend added a second ago is on it too.
+        void online.refreshFriends().then(() => menu.replace(sendItems(track)));
+      },
+    },
   ];
+}
+
+/** "Send to friend": one item per friend, inside the share submenu. */
+function sendItems(track: Track): MenuItem[] {
+  const friends = online.friends?.friends ?? [];
+  if (!friends.length) {
+    return [{ label: t("share.noFriends"), icon: "user", action: () => ui.open({ name: "friends" }) }];
+  }
+  return friends.slice(0, 12).map((f) => ({
+    label: f.username,
+    icon: "user" as const,
+    action: () => {
+      online
+        .sendTo(f.username, track)
+        .then(() => ui.toast(t("share.sent", { name: f.username }), "check"))
+        .catch(() => ui.toast(t("share.failed"), "alert"));
+    },
+  }));
 }
 
 function artistItems(track: Track): MenuItem[] {

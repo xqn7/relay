@@ -5,6 +5,7 @@
   import Button from "../lib/components/Button.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import Icon from "../lib/components/Icon.svelte";
+  import { api } from "../lib/api";
   import { t } from "../lib/i18n/index.svelte";
   import { online } from "../lib/stores/online.svelte";
   import { ui } from "../lib/stores/ui.svelte";
@@ -20,6 +21,25 @@
       if (!document.hidden) online.refreshFriends();
     }, 5000);
     return () => window.clearInterval(timer);
+  });
+
+  // What both accounts play: the artists they have in common, from what Relay counts
+  // while sharing is on. Only friends see it, and only while the other side shares.
+  let taste = $state<{ shared: string[]; count: number } | null>(null);
+  $effect(() => {
+    let live = true;
+    taste = null;
+    const mine = api.onlineTaste().catch(() => null);
+    const theirs = api.onlineTaste(username).catch(() => null);
+    void Promise.all([mine, theirs]).then(([a, b]) => {
+      if (!live) return;
+      const theirArtists = new Set((b?.artists ?? []).map((x) => x.artist.toLowerCase()));
+      const shared = (a?.artists ?? []).filter((x) => theirArtists.has(x.artist.toLowerCase())).map((x) => x.artist);
+      taste = { shared: shared.slice(0, 6), count: shared.length };
+    });
+    return () => {
+      live = false;
+    };
   });
 
   function removeFriend() {
@@ -62,6 +82,15 @@
       <Icon name="music" size={28} />
       <p>{t("friend.nothingPlaying")}</p>
     </div>
+  {/if}
+
+  {#if taste && taste.count > 0}
+    <div class="taste">
+      <p class="taste-title">{t("friend.inCommonCount", { n: taste.count })}</p>
+      <p class="taste-artists">{taste.shared.join(" · ")}</p>
+    </div>
+  {:else if taste}
+    <p class="taste-none">{t("friend.inCommonNone")}</p>
   {/if}
 </div>
 
@@ -162,5 +191,29 @@
     margin: 4px 0 0;
     font-size: var(--fs-sm);
     color: var(--text-2);
+  }
+  .taste {
+    margin-top: var(--s4);
+    padding: 14px 18px;
+    border-radius: var(--r-lg);
+    background: rgba(var(--ink), 0.05);
+  }
+  .taste-title {
+    margin: 0 0 4px;
+    font-size: var(--fs-xs);
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .taste-artists {
+    margin: 0;
+    font-size: var(--fs-sm);
+    color: var(--text-1);
+  }
+  .taste-none {
+    margin-top: var(--s4);
+    font-size: var(--fs-sm);
+    color: var(--text-3);
   }
 </style>
