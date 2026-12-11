@@ -19,8 +19,10 @@ const MIX_LEN: usize = 30;
 const MIX_MIN_LEN: usize = 8;
 /// Own songs per mix; the rest are songs the artist's radio suggests.
 const MIX_OWN: usize = 10;
-/// How many of the seed artists' own songs (from history) autoplay may blend in.
+/// How many of the seed artists' own songs autoplay may blend in, and the point below
+/// which the artist's top songs are looked up to fill the rest.
 const OWN_MAX: usize = 12;
+const OWN_MIN: usize = 5;
 const MIX_MIN_PLAYS: i64 = 3;
 /// Mixes and Discover look at this much recent history first (then all of it).
 const RECENT_SECS: i64 = 90 * 86_400;
@@ -44,8 +46,9 @@ pub async fn radio_for(state: &AppState, track: &Track) -> AppResult<Vec<Track>>
 }
 
 /// What the queue continues with: the song's radio (similar songs) blended with the seed
-/// artists' other songs the account has listened to — mostly similar songs, so the artists
-/// show up now and then instead of taking over. The seed itself isn't repeated.
+/// artists' other songs — from this account's history, topped up with the artist's top
+/// songs on YouTube Music, so their best-known ones show up even if never played here.
+/// Mostly similar songs, so the artists show up now and then instead of taking over.
 pub async fn autoplay_for(state: &AppState, account: &str, track: &Track) -> AppResult<Vec<Track>> {
     let radio = radio_for(state, track).await?;
     if radio.is_empty() {
@@ -53,15 +56,36 @@ pub async fn autoplay_for(state: &AppState, account: &str, track: &Track) -> App
     }
     let hidden = library::hidden(&state.db, account)?;
     let mut own: Vec<Track> = Vec::new();
-    let mut seen_artists: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = radio.iter().map(|t| t.id.clone()).collect();
+    seen.insert(track.id.clone());
+    let mut push = |list: &mut Vec<Track>, t: Track| {
+        if t.id != track.id && !seen.contains(&t.id) && !is_hidden(&hidden, &t) {
+            seen.insert(t.id.clone());
+            list.push(t);
+        }
+    };
+    let mut known_artists: HashSet<String> = HashSet::new();
     for artist in track.artists.iter().take(2) {
         let key = fold(&artist.name);
-        if !seen_artists.insert(key.clone()) {
+        if !known_artists.insert(key.clone()) {
             continue;
         }
         for t in history::songs_by(&state.db, account, &key, 0, OWN_MAX)? {
-            if t.id != track.id && !is_hidden(&hidden, &t) {
-                own.push(t);
+            push(&mut own, t);
+        }
+    }
+    // Songs the account hasn't heard yet: the artist's top songs on YouTube Music.
+    if own.len() < OWN_MIN {
+        if let Some(artist) = track.artists.first() {
+            if let Ok(Some(card)) = state.yt.find_artist(&artist.name).await {
+                if let Ok(page) = state.yt.artist_page(&card.id).await {
+                    for t in page.top_tracks {
+                        if own.len() >= OWN_MAX {
+                            break;
+                        }
+                        push(&mut own, t);
+                    }
+                }
             }
         }
     }
