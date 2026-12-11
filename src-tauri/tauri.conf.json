@@ -45,7 +45,8 @@
     "license": "GPL-3.0-or-later",
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "template": "../scripts/nsis/installer.nsi"
       }
     }
   }
