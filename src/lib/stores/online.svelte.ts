@@ -19,16 +19,20 @@ class OnlineStore {
   sharesUnseen = $state(0);
   /** The listen-together room. */
   room = new RoomClient();
-  /** The last state that came from the room. */
+  /** The last state that came from the room, and the moment it arrived here. */
   private roomState: RoomState | null = null;
+  private roomStateAt = 0;
+  /** True while the room's song is still loading on this Relay: playback snaps to the
+   *  room's exact moment the instant the sound starts. */
+  private pendingLock = false;
   private events: WebSocket | null = null;
   private eventsWanted = false;
   private eventsRetryMs = 3000;
 
   constructor() {
-    this.room.onState = (state) => this.applyRoomState(state);
+    this.room.onState = (state, receivedAt) => this.applyRoomState(state, receivedAt);
     this.room.sendState = () => this.sendRoomState();
-    player.onPlaybackChange = () => this.sendRoomState();
+    player.onPlaybackChange = (reason) => this.onPlaybackChange(reason);
     // Back from sleep or another app: what friends are up to, again, and a fresh socket
     // if the old one quietly died.
     window.addEventListener("focus", () => {
@@ -37,6 +41,11 @@ class OnlineStore {
       void this.refreshShares();
       if (this.eventsWanted && !this.events) void this.connectEvents();
     });
+    // The room's pulse: every couple of seconds each member says where it is, so everyone
+    // stays on the same moment instead of drifting apart between song changes.
+    window.setInterval(() => {
+      if (this.room.code && this.room.connected) this.sendRoomState(true);
+    }, 2000);
   }
 
   /** Reads what the server knows about this account. */
@@ -193,6 +202,7 @@ class OnlineStore {
   /** Leaves the room. */
   leaveRoom(): void {
     this.roomState = null;
+    this.pendingLock = false;
     this.room.leave();
   }
 
@@ -212,9 +222,9 @@ class OnlineStore {
     };
   }
 
-  /** Sends what this Relay plays to the room. */
-  private sendRoomState(): void {
-    if (!this.room.code || !this.room.connected) return;
+  /** Sends what this Relay plays to the room. Heartbeats (force) always go out. */
+  private sendRoomState(force = false): void {
+    if (!this.room.code || !this.room.connected || !this.room.canSend()) return;
     const track = this.roomTrack();
     if (!track) return;
     const positionMs = player.livePositionMs();
@@ -222,27 +232,56 @@ class OnlineStore {
     // The song the room is playing, exactly where the room says it is: that is not news.
     // Anything else (a new song, a pause, a jump) is.
     const room = this.roomState;
-    if (room && room.track.id === track.id && room.playing === playing) {
-      const expected = room.positionMs + (Date.now() - room.at);
+    if (!force && room && room.track.id === track.id && room.playing === playing) {
+      const expected = room.positionMs + Math.max(0, Date.now() - this.roomStateAt);
       if (Math.abs(expected - positionMs) < 2500) return;
     }
     this.room.send(track, positionMs, playing);
   }
 
-  /** Follows what the room plays. */
-  private applyRoomState(state: RoomState): void {
+  /** Local playback changed: while the room's song is still loading, the first moment of
+   *  sound jumps straight to where the room is right now (the load ate a second or two). */
+  private onPlaybackChange(reason: "track" | "state" | "seek"): void {
+    if (this.pendingLock && reason !== "seek" && player.playing && this.roomState) {
+      this.pendingLock = false;
+      this.room.guard(1500);
+      const expected = Math.max(0, this.roomState.positionMs + Math.max(0, Date.now() - this.roomStateAt));
+      if (Math.abs(player.livePositionMs() - expected) > 300) player.seek(expected);
+    }
+    this.sendRoomState();
+  }
+
+  /** Follows what the room plays. Positions are anchored to the moment the state arrived
+   *  here, so the two PCs' clocks never enter the maths — only the wire, which is fast. */
+  private applyRoomState(state: RoomState, receivedAt = Date.now()): void {
     this.roomState = state;
+    this.roomStateAt = receivedAt;
     const track = toTrack(state.track);
     const current = player.current?.track;
-    // Where the room is now: the time it sent it, plus what passed since.
-    const position = Math.max(0, state.positionMs + (Date.now() - state.at));
+    // Where the room is now: where it was when the state arrived, plus what passed here since.
+    const expected = Math.max(0, state.positionMs + Math.max(0, Date.now() - receivedAt));
     if (!current || current.id !== track.id) {
-      player.playTrackAt(track, position, state.playing);
+      // Their song, still loading: own events stay quiet so the catching-up doesn't echo.
+      this.room.guard(6000);
+      this.pendingLock = true;
+      player.playTrackAt(track, expected, state.playing);
       return;
     }
-    if (Math.abs(player.livePositionMs() - position) > 1500) player.seek(position);
-    if (state.playing && !player.playing) player.play();
-    else if (!state.playing && player.playing) player.pause();
+    let changed = false;
+    // Half a second apart is already audible side by side; anything more snaps back in line.
+    if (Math.abs(player.livePositionMs() - expected) > 500) {
+      player.seek(expected);
+      changed = true;
+    }
+    if (state.playing && !player.playing) {
+      player.play();
+      changed = true;
+    } else if (!state.playing && player.playing) {
+      player.pause();
+      changed = true;
+    }
+    // A change on this Relay isn't news to the room; give the echo a moment to settle.
+    if (changed) this.room.guard(1200);
   }
 }
 

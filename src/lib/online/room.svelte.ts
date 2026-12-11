@@ -97,15 +97,12 @@ export function parseRoomMessage(raw: string): RoomMessage | null {
   return null;
 }
 
-/** How long a state that came from the room isn't sent back. */
-const ECHO_GUARD_MS = 700;
-
 export class RoomClient {
   code = $state<string | null>(null);
   members = $state<string[]>([]);
   connected = $state(false);
-  /** Set by the app: applies the room's state to the player. */
-  onState: ((state: RoomState) => void) | null = null;
+  /** Set by the app: applies the room's state to the player. Gets the moment it arrived. */
+  onState: ((state: RoomState, receivedAt: number) => void) | null = null;
   /** Set by the app: sends what this Relay plays to the room. */
   sendState: (() => void) | null = null;
   private socket: WebSocket | null = null;
@@ -167,12 +164,22 @@ export class RoomClient {
     if (tellServer) api.onlineRoomSet(null).catch(() => {});
   }
 
-  /** Sends the current song to the room. */
+  /** Sends the current song to the room. Nothing goes out while an applied state is
+   *  still echoing (that would start a loop), so heartbeats pause for a moment too. */
   send(track: RoomTrack, positionMs: number, playing: boolean): void {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
-    // A change that came from the room is not sent back: that would start a loop.
     if (Date.now() < this.echoUntil) return;
     this.socket.send(JSON.stringify({ type: "state", track, positionMs: Math.round(positionMs), playing }));
+  }
+
+  /** Keeps own changes out of the room for a moment, after applying theirs or while loading. */
+  guard(ms: number): void {
+    this.echoUntil = Math.max(this.echoUntil, Date.now() + ms);
+  }
+
+  /** Whether own changes may go out again. */
+  canSend(): boolean {
+    return Date.now() >= this.echoUntil;
   }
 
   private receive(raw: string): void {
@@ -193,7 +200,6 @@ export class RoomClient {
   }
 
   private apply(state: RoomState): void {
-    this.echoUntil = Date.now() + ECHO_GUARD_MS;
-    this.onState?.(state);
+    this.onState?.(state, Date.now());
   }
 }

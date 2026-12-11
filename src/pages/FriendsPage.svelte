@@ -163,24 +163,6 @@
     ui.toast(t("online.sharedPlaying", { title: share.title }), "check");
   }
 
-  // ---- server ----
-  let serverUrl = $state("");
-  let serverError = $state("");
-  let serverSaved = $state(false);
-
-  async function saveServer() {
-    serverError = "";
-    serverSaved = false;
-    try {
-      await api.onlineServerSet(serverUrl.trim() || null);
-      await online.load();
-      serverSaved = true;
-      ui.toast(t("online.serverSaved"), "check");
-    } catch (e) {
-      serverError = isAppError(e) && e.code === "bad_url" ? t("online.badUrl") : t("error.generic");
-    }
-  }
-
   // While a request is waiting for an answer the list is asked again now and then, so the
   // page notices when the other side says yes.
   $effect(() => {
@@ -351,17 +333,6 @@
       {#if activityError}<p class="error"><Icon name="alert" size={14} />{activityError}</p>{/if}
     </div>
 
-    <h3>{t("online.server")}</h3>
-    <div class="card">
-      <div class="form">
-        <p class="desc">{t("online.serverDesc")}</p>
-        <Field label={t("online.serverAddress")} bind:value={serverUrl} placeholder={online.status?.server ?? "https://…"} error={serverError} />
-        <div class="actions">
-          <Button variant="secondary" onclick={saveServer}>{t("online.saveServer")}</Button>
-        </div>
-        {#if serverSaved}<p class="desc">{t("online.serverSaved")}</p>{/if}
-      </div>
-    </div>
   {/if}
 </div>
 
