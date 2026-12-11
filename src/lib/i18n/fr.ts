@@ -46,6 +46,7 @@ export const fr: Record<Key, string> = {
   "error.rate_limited": "Le service demande de ralentir. Réessaie dans une minute.",
   "error.generic": "Un problème est survenu.",
   "nav.home": "Accueil",
+  "nav.friends": "Amis",
   "nav.search": "Rechercher",
   "nav.library": "Bibliothèque",
   "nav.settings": "Réglages",

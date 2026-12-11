@@ -46,6 +46,7 @@ export const pl: Record<Key, string> = {
   "error.rate_limited": "Usługa poprosiła o zwolnienie tempa. Spróbuj za minutę.",
   "error.generic": "Coś poszło nie tak.",
   "nav.home": "Start",
+  "nav.friends": "Znajomi",
   "nav.search": "Szukaj",
   "nav.library": "Biblioteka",
   "nav.settings": "Ustawienia",

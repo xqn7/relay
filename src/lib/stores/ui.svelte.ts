@@ -16,6 +16,7 @@ export type Route =
   | { name: "artist"; source: SearchSource; id: string; artistName: string }
   | { name: "discover" }
   | { name: "mix"; number: number }
+  | { name: "friends" }
   | { name: "profile" };
 
 /** A Wrapped recap: plays in [from, to) (Unix seconds), named like "November 2026". */

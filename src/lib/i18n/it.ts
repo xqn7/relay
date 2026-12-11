@@ -46,6 +46,7 @@ export const it: Record<Key, string> = {
   "error.rate_limited": "Il servizio ci ha chiesto di rallentare. Riprova tra un minuto.",
   "error.generic": "Qualcosa è andato storto.",
   "nav.home": "Home",
+  "nav.friends": "Amici",
   "nav.search": "Cerca",
   "nav.library": "Libreria",
   "nav.settings": "Impostazioni",

@@ -1,19 +1,16 @@
-<!-- Settings → Online (Relay Online): the account friends add, what they can see, the
-     library sync, the listen-together room and the server Relay talks to. -->
+<!-- Friends (Relay Online): the account friends add, what they can see, the library sync,
+     the listen-together room and the server Relay talks to. -->
 <script lang="ts">
-  import { api, isAppError } from "../../lib/api";
-  import Button from "../../lib/components/Button.svelte";
-  import Field from "../../lib/components/Field.svelte";
-  import Icon from "../../lib/components/Icon.svelte";
-  import Toggle from "../../lib/components/Toggle.svelte";
-  import type { Key } from "../../lib/i18n/en";
-  import { t } from "../../lib/i18n/index.svelte";
-  import { dialogs } from "../../lib/stores/dialogs.svelte";
-  import { online } from "../../lib/stores/online.svelte";
-  import { ui } from "../../lib/stores/ui.svelte";
-  import SettingRow from "./SettingRow.svelte";
-
-  let { visible }: { visible: (label: Key, desc: Key) => boolean } = $props();
+  import { api, isAppError } from "../lib/api";
+  import Button from "../lib/components/Button.svelte";
+  import Field from "../lib/components/Field.svelte";
+  import Icon from "../lib/components/Icon.svelte";
+  import Toggle from "../lib/components/Toggle.svelte";
+  import { t } from "../lib/i18n/index.svelte";
+  import { dialogs } from "../lib/stores/dialogs.svelte";
+  import { online } from "../lib/stores/online.svelte";
+  import { ui } from "../lib/stores/ui.svelte";
+  import SettingRow from "../shell/settings/SettingRow.svelte";
 
   // ---- account ----
   // There is no form here on purpose: the name and password from the sign-in that opens
@@ -62,8 +59,7 @@
   }
 
   function deleteAccount() {
-    // The password field is part of the sign-in form only, so ask for it here: deleting
-    // needs the Relay password, and this card has no error line of its own.
+    // Deleting needs the Relay password, and this card has no error line of its own.
     dialogs.open({
       kind: "prompt",
       title: t("online.deleteTitle"),
@@ -213,17 +209,18 @@
   });
 </script>
 
-{#if !online.available}
-  <h3>{t("online.title")}</h3>
-  <div class="card">
-    <div class="form">
-      <p class="desc">{t("online.unavailableDesc")}</p>
-    </div>
-  </div>
-{/if}
+<div class="friends-page">
+  <h2>{t("online.friends")}</h2>
 
-{#if online.available}
-  {#if visible("online.account", "online.accountDesc")}
+  {#if !online.available}
+    <div class="card">
+      <div class="form">
+        <p class="desc">{t("online.unavailableDesc")}</p>
+      </div>
+    </div>
+  {/if}
+
+  {#if online.available}
     <h3>{t("online.account")}</h3>
     <div class="card">
       {#if username}
@@ -248,44 +245,7 @@
         </div>
       {/if}
     </div>
-  {/if}
 
-  {#if visible("online.activity", "online.activityDesc")}
-    <h3>{t("online.sharing")}</h3>
-    <div class="card">
-      <SettingRow label={t("online.activity")} desc={t("online.activityDesc")}>
-        <Toggle
-          label={t("online.activity")}
-          checked={online.activityOn}
-          onchange={(on) =>
-            online
-              .setActivity(on)
-              .then(() => (activityError = ""))
-              .catch((e) => {
-                activityError = accountErrorText(e);
-                ui.toast(activityError, "alert");
-              })} />
-      </SettingRow>
-      <p class="note">{t("online.activityNote")}</p>
-      {#if activityError}<p class="error"><Icon name="alert" size={14} />{activityError}</p>{/if}
-    </div>
-  {/if}
-
-  {#if visible("online.sync", "online.syncDesc")}
-    <h3>{t("online.sync")}</h3>
-    <div class="card">
-      <SettingRow label={t("online.sync")} desc={t("online.syncDesc")}>
-        <div class="buttons">
-          <Toggle label={t("online.sync")} checked={online.status?.syncOn ?? false} onchange={toggleSync} />
-          <Button variant="secondary" busy={syncBusy} disabled={!username} onclick={syncNow}>{t("online.syncNow")}</Button>
-        </div>
-      </SettingRow>
-      <p class="note">{t("online.lastSync", { when: lastSync })}</p>
-      {#if syncError}<p class="error"><Icon name="alert" size={14} />{syncError}</p>{/if}
-    </div>
-  {/if}
-
-  {#if visible("online.friends", "online.friendsDesc")}
     <h3>{t("online.friends")}</h3>
     <div class="card">
       <div class="form">
@@ -331,9 +291,7 @@
         {/if}
       </div>
     </div>
-  {/if}
 
-  {#if visible("online.room", "online.roomDesc")}
     <h3>{t("online.room")}</h3>
     <div class="card">
       {#if online.room.code}
@@ -359,25 +317,80 @@
         </div>
       {/if}
     </div>
-  {/if}
 
-{/if}
-
-{#if visible("online.server", "online.serverDesc")}
-  <h3>{t("online.server")}</h3>
-  <div class="card">
-    <div class="form">
-      <p class="desc">{t("online.serverDesc")}</p>
-      <Field label={t("online.serverAddress")} bind:value={serverUrl} placeholder={online.status?.server ?? "https://…"} error={serverError} />
-      <div class="actions">
-        <Button variant="secondary" onclick={saveServer}>{t("online.saveServer")}</Button>
-      </div>
-      {#if serverSaved}<p class="desc">{t("online.serverSaved")}</p>{/if}
+    <h3>{t("online.sharing")}</h3>
+    <div class="card">
+      <SettingRow label={t("online.activity")} desc={t("online.activityDesc")}>
+        <Toggle
+          label={t("online.activity")}
+          checked={online.activityOn}
+          onchange={(on) =>
+            online
+              .setActivity(on)
+              .then(() => (activityError = ""))
+              .catch((e) => {
+                activityError = accountErrorText(e);
+                ui.toast(activityError, "alert");
+              })} />
+      </SettingRow>
+      <p class="note">{t("online.activityNote")}</p>
+      {#if activityError}<p class="error"><Icon name="alert" size={14} />{activityError}</p>{/if}
     </div>
-  </div>
-{/if}
+
+    <h3>{t("online.sync")}</h3>
+    <div class="card">
+      <SettingRow label={t("online.sync")} desc={t("online.syncDesc")}>
+        <div class="buttons">
+          <Toggle label={t("online.sync")} checked={online.status?.syncOn ?? false} onchange={toggleSync} />
+          <Button variant="secondary" busy={syncBusy} disabled={!username} onclick={syncNow}>{t("online.syncNow")}</Button>
+        </div>
+      </SettingRow>
+      <p class="note">{t("online.lastSync", { when: lastSync })}</p>
+      {#if syncError}<p class="error"><Icon name="alert" size={14} />{syncError}</p>{/if}
+    </div>
+
+    <h3>{t("online.server")}</h3>
+    <div class="card">
+      <div class="form">
+        <p class="desc">{t("online.serverDesc")}</p>
+        <Field label={t("online.serverAddress")} bind:value={serverUrl} placeholder={online.status?.server ?? "https://…"} error={serverError} />
+        <div class="actions">
+          <Button variant="secondary" onclick={saveServer}>{t("online.saveServer")}</Button>
+        </div>
+        {#if serverSaved}<p class="desc">{t("online.serverSaved")}</p>{/if}
+      </div>
+    </div>
+  {/if}
+</div>
 
 <style>
+  .friends-page {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--s5) var(--s6) var(--s8);
+  }
+  h2 {
+    margin: 0 0 var(--s4);
+    font-size: var(--fs-xl);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  h3 {
+    margin: var(--s5) 0 var(--s2);
+    font-size: var(--fs-md);
+    font-weight: 650;
+  }
+  .card {
+    border-radius: var(--r-lg);
+    background: rgba(var(--ink), 0.05);
+  }
+  .card :global(.note) {
+    margin: 0;
+    padding: 0 var(--s4) var(--s4);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+    color: var(--text-3);
+  }
   .form {
     display: grid;
     gap: 12px;

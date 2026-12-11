@@ -2,7 +2,7 @@
 import type { Key } from "../../lib/i18n/en";
 import type { IconName } from "../../lib/icons";
 
-export type PageId = "account" | "playback" | "appearance" | "miniPlayer" | "youtube" | "discord" | "online" | "storage" | "startup" | "about" | "docs";
+export type PageId = "account" | "playback" | "appearance" | "miniPlayer" | "youtube" | "discord" | "storage" | "startup" | "about" | "docs";
 
 export interface PageDef {
   id: PageId;
@@ -105,20 +105,6 @@ export const pages: PageDef[] = [
       ["discord.badge", "discord.badgeDesc"],
       ["discord.paused", "discord.pausedDesc"],
       ["discord.buttons", "discord.buttonsDesc"],
-    ],
-  },
-  {
-    id: "online",
-    group: "settings.group.integrations",
-    icon: "users",
-    label: "settings.page.online",
-    rows: [
-      ["online.account", "online.accountDesc"],
-      ["online.activity", "online.activityDesc"],
-      ["online.sync", "online.syncDesc"],
-      ["online.friends", "online.friendsDesc"],
-      ["online.room", "online.roomDesc"],
-      ["online.server", "online.serverDesc"],
     ],
   },
   {

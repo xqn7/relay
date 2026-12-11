@@ -47,6 +47,7 @@ export const en = {
   "error.generic": "Something went wrong.",
 
   "nav.home": "Home",
+  "nav.friends": "Friends",
   "nav.search": "Search",
   "nav.library": "Library",
   "nav.settings": "Settings",

@@ -17,7 +17,6 @@
   import AboutPage from "./AboutPage.svelte";
   import DiscordPage from "./DiscordPage.svelte";
   import MiniPlayerPage from "./MiniPlayerPage.svelte";
-  import OnlinePage from "./OnlinePage.svelte";
   import StartupPage from "./StartupPage.svelte";
   import YouTubePage from "./YouTubePage.svelte";
   import DocsPage from "./DocsPage.svelte";
@@ -118,8 +117,6 @@
         <YouTubePage {visible} />
       {:else if current.id === "discord"}
         <DiscordPage {visible} />
-      {:else if current.id === "online"}
-        <OnlinePage {visible} />
       {:else if current.id === "startup"}
         <StartupPage {visible} />
       {:else if current.id === "about"}

@@ -48,6 +48,7 @@ export const de: Record<Key, string> = {
   "error.generic": "Etwas ist schiefgelaufen.",
 
   "nav.home": "Start",
+  "nav.friends": "Freunde",
   "nav.search": "Suche",
   "nav.library": "Bibliothek",
   "nav.settings": "Einstellungen",

@@ -168,6 +168,9 @@
     <button class="me" class:active={isRoute("profile")} aria-label={t("profile.open")} title={session.account.displayName} onclick={() => ui.open({ name: "profile" })}>
       <Avatar src={session.account.avatar} name={session.account.displayName} size={28} />
     </button>
+    <button class="friends" class:active={isRoute("friends")} aria-label={t("nav.friends")} title={t("nav.friends")} onclick={() => ui.open({ name: "friends" })}>
+      <Icon name="users" size={20} />
+    </button>
   {/if}
   <button class="settings" class:active={ui.settingsOpen} aria-label={t("nav.settings")} title={t("nav.settings")} onclick={() => (ui.settingsOpen = true)}>
     <Icon name="settings" size={20} />
@@ -320,12 +323,15 @@
     height: 32px;
     margin-top: var(--s1);
   }
-  /* The profile picture sits above Settings at the bottom of the rail. */
+  /* The profile picture sits above Friends and Settings at the bottom of the rail. */
   .me {
     margin-top: auto;
     border-radius: 50%;
   }
-  .me + .settings {
+  .me + .friends {
+    margin-top: var(--s1);
+  }
+  .friends + .settings {
     margin-top: var(--s1);
   }
   .settings {

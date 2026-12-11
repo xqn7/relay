@@ -46,6 +46,7 @@ export const es: Record<Key, string> = {
   "error.rate_limited": "El servicio pidió que vayamos más despacio. Inténtalo en un minuto.",
   "error.generic": "Algo salió mal.",
   "nav.home": "Inicio",
+  "nav.friends": "Amigos",
   "nav.search": "Buscar",
   "nav.library": "Biblioteca",
   "nav.settings": "Ajustes",

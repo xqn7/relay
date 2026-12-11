@@ -156,6 +156,8 @@
         <MixPage number={ui.route.number} />
       {:else if ui.route.name === "profile"}
         {#await import("../pages/ProfilePage.svelte") then m}<m.default />{/await}
+      {:else if ui.route.name === "friends"}
+        {#await import("../pages/FriendsPage.svelte") then m}<m.default />{/await}
       {/if}
     </div>
   {/key}

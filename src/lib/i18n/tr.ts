@@ -46,6 +46,7 @@ export const tr: Record<Key, string> = {
   "error.rate_limited": "Hizmet yavaşlamamızı istedi. Bir dakika sonra tekrar dene.",
   "error.generic": "Bir şeyler ters gitti.",
   "nav.home": "Ana sayfa",
+  "nav.friends": "Arkadaşlar",
   "nav.search": "Ara",
   "nav.library": "Kitaplık",
   "nav.settings": "Ayarlar",
