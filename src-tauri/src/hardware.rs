@@ -2,8 +2,11 @@
 //! from it. Only genuinely weak PCs get a lower level; normal and strong ones get High.
 
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 const VENDOR_INTEL: u32 = 0x8086;

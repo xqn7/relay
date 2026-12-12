@@ -7,9 +7,13 @@ use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use rusqlite::{params, OptionalExtension};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+#[cfg(windows)]
 use windows::core::HSTRING;
+#[cfg(windows)]
 use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability};
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
 
 /// Wrong PINs in a row before a pause, and how long the pause is.

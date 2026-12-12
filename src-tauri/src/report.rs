@@ -66,7 +66,7 @@ fn about(state: &AppState) -> String {
         "{} {} · macOS {} · {}",
         crate::app_name(),
         state.app.package_info().version,
-        std::env::consts::OS_VERSION,
+        format!("macOS {}", std::process::Command::new("sw_vers").arg("-productVersion").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()),
         if state.net.online() { "online" } else { "offline" }
     )
 }

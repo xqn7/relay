@@ -216,9 +216,7 @@ fn fullscreen_app_in_front() -> bool {
 }
 
 #[cfg(windows)]
-pub use imp::{set_game_mode, set_shortcut, start};
-#[allow(unused_imports)]
-pub use imp::shortcut_ok;
+pub use imp::{set_game_mode, set_shortcut, shortcut_ok, start};
 
 /// macOS has no global hotkey registration or fullscreen-game detection wired up here;
 /// the mini player opens from the UI, and Game mode simply never engages.

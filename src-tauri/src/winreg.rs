@@ -3,8 +3,11 @@
 //! elsewhere a value is never found and writes do nothing, so callers keep their shape.
 
 #[cfg(windows)]
+#[cfg(windows)]
 use windows::core::HSTRING;
+#[cfg(windows)]
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+#[cfg(windows)]
 use windows::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ,
     RRF_RT_REG_SZ,

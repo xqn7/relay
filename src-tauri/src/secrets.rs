@@ -88,7 +88,7 @@ mod imp {
     }
 
     pub fn set(name: &str, value: &str) -> AppResult<()> {
-        if value.len() > MAX_SECRET_BYTES {
+        if value.len() > super::MAX_SECRET_BYTES {
             return Err(AppError::new("invalid_input", "secret too long"));
         }
         let p = path(name).ok_or_else(|| AppError::new("io", "no secrets folder"))?;

@@ -332,6 +332,7 @@ pub fn start_drag(_app: &tauri::AppHandle, state: &AppState) -> AppResult<()> {
     Err(AppError::new("no_drag", "drag out of the covers window is Windows-only"))
 }
 
+#[cfg(windows)]
 mod drag {
     use std::path::Path;
     use windows::core::{implement, HSTRING, BOOL, HRESULT};
