@@ -115,6 +115,11 @@ pub fn suspect(state: &Arc<AppState>, code: &str) {
 }
 
 /// Listens for Windows' network change events and checks the connection on each one.
+/// macOS has no event source wired up here: the probe still runs whenever a request fails.
+#[cfg(not(windows))]
+pub fn watch(_app: &tauri::AppHandle) {}
+
+#[cfg(windows)]
 pub fn watch(app: &tauri::AppHandle) {
     use windows::Networking::Connectivity::{NetworkInformation, NetworkStatusChangedEventHandler};
     let app = app.clone();

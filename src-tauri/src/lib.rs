@@ -179,6 +179,17 @@ pub fn app_name() -> &'static str {
     }
 }
 
+/// The main window's Win32 handle, where that concept exists.
+#[cfg(windows)]
+fn hwnd_of(window: &tauri::WebviewWindow) -> Option<isize> {
+    window.hwnd().ok().map(|h| h.0 as isize)
+}
+
+#[cfg(not(windows))]
+fn hwnd_of(_window: &tauri::WebviewWindow) -> Option<isize> {
+    None
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let _ = DEV.set(app.config().identifier.ends_with(".dev"));
     let handle = app.handle().clone();
@@ -221,7 +232,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             overlays::sync_lyrics(window.app_handle());
         })
         .build()?;
-    taskbar::attach(&handle, window.hwnd()?);
+    let hwnd = hwnd_of(&window);
+    taskbar::attach(&handle, hwnd);
 
     let http = Arc::new(Http::new());
     let tools = Arc::new(Tools::new(local_dir.join("tools"), http.clone()));
@@ -250,7 +262,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         tools,
         sc: SoundCloud::new(http.clone(), db.clone()),
         streams: Streams::new(local_dir.join("buffer"))?,
-        media: MediaControls::attach(&handle, window.hwnd()?),
+        media: MediaControls::attach(&handle, hwnd),
         account: Mutex::new(None),
         covers: covers::Covers::default(),
         app: handle.clone(),
@@ -356,7 +368,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Lets Windows open relay:// links (relay-dev:// for Relay Dev) with this Relay. Written each
-/// start, so it follows the app when it's moved or updated.
+/// start, so it follows the app when it's moved or updated. macOS gets the scheme from the
+/// app bundle's Info.plist instead, so there is nothing to register.
+#[cfg(not(windows))]
+fn register_link_scheme() {}
+
+#[cfg(windows)]
 fn register_link_scheme() {
     let Ok(exe) = std::env::current_exe() else { return };
     let scheme = sharelink::scheme();

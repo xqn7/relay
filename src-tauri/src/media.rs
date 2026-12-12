@@ -1,21 +1,7 @@
-//! Windows media overlay (SMTC): shows the current song in the volume flyout / lock screen and
-//! routes hardware media keys to the player.
+//! The OS media overlay: on Windows that's SMTC (the volume flyout / lock screen), which also
+//! routes hardware media keys to the player. macOS gets no overlay for now.
 
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
-use tauri::{AppHandle, Emitter};
-use windows::core::{factory, Ref, HSTRING};
-use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
-use windows::Media::{
-    MediaPlaybackStatus, MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs, SystemMediaTransportControls,
-    SystemMediaTransportControlsButton, SystemMediaTransportControlsButtonPressedEventArgs,
-    SystemMediaTransportControlsTimelineProperties,
-};
-use windows::Storage::Streams::RandomAccessStreamReference;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
-
-pub struct MediaControls(Mutex<Option<SystemMediaTransportControls>>);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,57 +38,79 @@ pub struct SongLinks {
     pub spotify: Option<String>,
 }
 
-/// TimeSpan counts 100-nanosecond ticks.
-fn span(ms: u64) -> TimeSpan {
-    TimeSpan { Duration: ms as i64 * 10_000 }
-}
+#[cfg(windows)]
+mod imp {
+    use std::sync::Mutex;
+    use tauri::{AppHandle, Emitter};
+    use windows::core::{factory, Ref, HSTRING};
+    use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
+    use windows::Media::{
+        MediaPlaybackStatus, MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs, SystemMediaTransportControls,
+        SystemMediaTransportControlsButton, SystemMediaTransportControlsButtonPressedEventArgs,
+        SystemMediaTransportControlsTimelineProperties,
+    };
+    use windows::Storage::Streams::RandomAccessStreamReference;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 
-impl MediaControls {
-    pub fn attach(app: &AppHandle, hwnd: HWND) -> Self {
-        match Self::create(app, hwnd) {
-            Ok(smtc) => Self(Mutex::new(Some(smtc))),
-            Err(e) => {
-                eprintln!("media overlay unavailable: {e}");
+    use super::{MediaKey, NowPlaying};
+
+    pub struct MediaControls(Mutex<Option<SystemMediaTransportControls>>);
+
+    /// TimeSpan counts 100-nanosecond ticks.
+    fn span(ms: u64) -> TimeSpan {
+        TimeSpan { Duration: ms as i64 * 10_000 }
+    }
+
+    impl MediaControls {
+    pub fn attach(app: &AppHandle, hwnd: Option<isize>) -> Self {
+        match hwnd.and_then(|h| Self::create(app, h)) {
+            Some(smtc) => Self(Mutex::new(Some(smtc))),
+            None => {
+                eprintln!("media overlay unavailable");
                 Self(Mutex::new(None))
             }
         }
     }
 
-    fn create(app: &AppHandle, hwnd: HWND) -> windows::core::Result<SystemMediaTransportControls> {
-        let interop = factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?;
-        let smtc: SystemMediaTransportControls = unsafe { interop.GetForWindow(hwnd)? };
-        smtc.SetIsEnabled(true)?;
-        smtc.SetIsPlayEnabled(true)?;
-        smtc.SetIsPauseEnabled(true)?;
-        smtc.SetIsNextEnabled(true)?;
-        smtc.SetIsPreviousEnabled(true)?;
-        smtc.SetIsStopEnabled(true)?;
+    fn create(app: &AppHandle, hwnd: isize) -> Option<SystemMediaTransportControls> {
+        let r: windows::core::Result<SystemMediaTransportControls> = (|| {
+            let interop = factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?;
+            let smtc: SystemMediaTransportControls = unsafe { interop.GetForWindow(HWND(hwnd as *mut _))? };
+            smtc.SetIsEnabled(true)?;
+            smtc.SetIsPlayEnabled(true)?;
+            smtc.SetIsPauseEnabled(true)?;
+            smtc.SetIsNextEnabled(true)?;
+            smtc.SetIsPreviousEnabled(true)?;
+            smtc.SetIsStopEnabled(true)?;
 
-        let handle = app.clone();
-        smtc.ButtonPressed(&TypedEventHandler::new(
-            move |_: Ref<SystemMediaTransportControls>, args: Ref<SystemMediaTransportControlsButtonPressedEventArgs>| {
-                let action = match args.ok()?.Button()? {
-                    SystemMediaTransportControlsButton::Play => "play",
-                    SystemMediaTransportControlsButton::Pause => "pause",
-                    SystemMediaTransportControlsButton::Stop => "pause",
-                    SystemMediaTransportControlsButton::Next => "next",
-                    SystemMediaTransportControlsButton::Previous => "previous",
-                    _ => return Ok(()),
-                };
-                let _ = handle.emit("media-key", MediaKey { action, position_ms: None });
-                Ok(())
-            },
-        ))?;
+            let handle = app.clone();
+            smtc.ButtonPressed(&TypedEventHandler::new(
+                move |_: Ref<SystemMediaTransportControls>, args: Ref<SystemMediaTransportControlsButtonPressedEventArgs>| {
+                    let action = match args.ok()?.Button()? {
+                        SystemMediaTransportControlsButton::Play => "play",
+                        SystemMediaTransportControlsButton::Pause => "pause",
+                        SystemMediaTransportControlsButton::Stop => "pause",
+                        SystemMediaTransportControlsButton::Next => "next",
+                        SystemMediaTransportControlsButton::Previous => "previous",
+                        _ => return Ok(()),
+                    };
+                    let _ = handle.emit("media-key", MediaKey { action, position_ms: None });
+                    Ok(())
+                },
+            ))?;
 
-        let handle = app.clone();
-        smtc.PlaybackPositionChangeRequested(&TypedEventHandler::new(
-            move |_: Ref<SystemMediaTransportControls>, args: Ref<PlaybackPositionChangeRequestedEventArgs>| {
-                let ticks = args.ok()?.RequestedPlaybackPosition()?.Duration.max(0) as u64;
-                let _ = handle.emit("media-key", MediaKey { action: "seek", position_ms: Some(ticks / 10_000) });
-                Ok(())
-            },
-        ))?;
-        Ok(smtc)
+            let handle = app.clone();
+            smtc.PlaybackPositionChangeRequested(&TypedEventHandler::new(
+                move |_: Ref<SystemMediaTransportControls>, args: Ref<PlaybackPositionChangeRequestedEventArgs>| {
+                    let ticks = args.ok()?.RequestedPlaybackPosition()?.Duration.max(0) as u64;
+                    let _ = handle.emit("media-key", MediaKey { action: "seek", position_ms: Some(ticks / 10_000) });
+                    Ok(())
+                },
+            ))?;
+            Ok(smtc)
+        })();
+        r.ok()
     }
 
     fn with(&self, f: impl FnOnce(&SystemMediaTransportControls) -> windows::core::Result<()>) {
@@ -156,4 +164,28 @@ impl MediaControls {
             smtc.DisplayUpdater()?.ClearAll()
         });
     }
+}
+}
+
+#[cfg(windows)]
+pub use imp::MediaControls;
+
+/// No OS media overlay on macOS yet: the methods are there, they just do nothing.
+#[cfg(not(windows))]
+#[derive(Default)]
+pub struct MediaControls;
+
+#[cfg(not(windows))]
+impl MediaControls {
+    pub fn attach(_app: &tauri::AppHandle, _hwnd: Option<isize>) -> Self {
+        Self
+    }
+
+    pub fn set_track(&self, _np: &NowPlaying) {}
+
+    pub fn set_playing(&self, _playing: bool) {}
+
+    pub fn set_position(&self, _position_ms: u64, _duration_ms: u64) {}
+
+    pub fn clear(&self) {}
 }

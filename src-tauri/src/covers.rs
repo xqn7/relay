@@ -326,17 +326,10 @@ pub async fn prepare_drag(state: &AppState, url: &str, name: &str) -> AppResult<
 
 /// Starts a system drag of the prepared cover file. Runs on the window's (UI) thread, which
 /// OLE drag and drop requires; it returns when the cover is dropped or the drag is cancelled.
-pub fn start_drag(app: &tauri::AppHandle, state: &AppState) -> AppResult<()> {
-    use tauri::Manager;
-    let path = lock(&state.covers.drag_file).take().ok_or_else(|| AppError::new("invalid_input", "no cover prepared"))?;
-    let window = app.get_webview_window("main").ok_or_else(|| AppError::new("internal", "no window"))?;
-    let hwnd = window.hwnd().map_err(|e| AppError::new("internal", e.to_string()))?.0 as isize;
-    app.run_on_main_thread(move || {
-        if let Err(e) = drag::drag_file(hwnd, &path) {
-            eprintln!("cover drag failed: {e}");
-        }
-    })
-    .map_err(|e| AppError::new("internal", e.to_string()))
+pub fn start_drag(_app: &tauri::AppHandle, state: &AppState) -> AppResult<()> {
+    // The prepared file is consumed either way; macOS has no OLE drag to run.
+    lock(&state.covers.drag_file).take();
+    Err(AppError::new("no_drag", "drag out of the covers window is Windows-only"))
 }
 
 mod drag {

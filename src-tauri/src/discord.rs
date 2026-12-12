@@ -8,7 +8,15 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(windows)]
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
+#[cfg(windows)]
+type Pipe = NamedPipeClient;
+/// macOS's Discord listens on unix sockets in /tmp instead of named pipes.
+#[cfg(not(windows))]
+use tokio::net::UnixStream;
+#[cfg(not(windows))]
+type Pipe = UnixStream;
 use tokio::sync::watch;
 
 /// Relay's Discord application (its name is what Discord shows as "Listening to …"). Public,
@@ -162,7 +170,7 @@ impl Discord {
 }
 
 async fn worker(mut rx: watch::Receiver<Option<Value>>, status: std::sync::Arc<AtomicU8>) {
-    let mut pipe: Option<NamedPipeClient> = None;
+    let mut pipe: Option<Pipe> = None;
     loop {
         let activity = rx.borrow_and_update().clone();
         if pipe.is_none() && activity.is_some() {
@@ -188,7 +196,20 @@ async fn worker(mut rx: watch::Receiver<Option<Value>>, status: std::sync::Arc<A
     }
 }
 
-async fn connect() -> Option<NamedPipeClient> {
+#[cfg(not(windows))]
+async fn connect() -> Option<Pipe> {
+    for i in 0..10 {
+        let Ok(mut pipe) = UnixStream::connect(format!("/tmp/discord-ipc-{i}")).await else { continue };
+        let hello = json!({ "v": 1, "client_id": APP_ID });
+        if write_frame(&mut pipe, OP_HANDSHAKE, &hello).await.is_ok() && read_frame(&mut pipe).await.is_ok_and(|(op, _)| op == OP_FRAME) {
+            return Some(pipe);
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+async fn connect() -> Option<Pipe> {
     for i in 0..10 {
         let Ok(mut pipe) = ClientOptions::new().open(format!(r"\\.\pipe\discord-ipc-{i}")) else { continue };
         let hello = json!({ "v": 1, "client_id": APP_ID });
@@ -199,7 +220,7 @@ async fn connect() -> Option<NamedPipeClient> {
     None
 }
 
-async fn send_activity(pipe: &mut NamedPipeClient, activity: &Option<Value>) -> std::io::Result<()> {
+async fn send_activity(pipe: &mut Pipe, activity: &Option<Value>) -> std::io::Result<()> {
     let msg = json!({
         "cmd": "SET_ACTIVITY",
         "args": { "pid": std::process::id(), "activity": activity },
@@ -216,7 +237,7 @@ async fn send_activity(pipe: &mut NamedPipeClient, activity: &Option<Value>) -> 
     Ok(())
 }
 
-async fn write_frame(pipe: &mut NamedPipeClient, op: u32, body: &Value) -> std::io::Result<()> {
+async fn write_frame(pipe: &mut Pipe, op: u32, body: &Value) -> std::io::Result<()> {
     let payload = body.to_string().into_bytes();
     let mut frame = Vec::with_capacity(8 + payload.len());
     frame.extend_from_slice(&op.to_le_bytes());
@@ -225,7 +246,7 @@ async fn write_frame(pipe: &mut NamedPipeClient, op: u32, body: &Value) -> std::
     tokio::time::timeout(IO_TIMEOUT, pipe.write_all(&frame)).await.map_err(|_| std::io::Error::other("Discord timed out"))?
 }
 
-async fn read_frame(pipe: &mut NamedPipeClient) -> std::io::Result<(u32, Value)> {
+async fn read_frame(pipe: &mut Pipe) -> std::io::Result<(u32, Value)> {
     let read = async {
         let mut head = [0u8; 8];
         pipe.read_exact(&mut head).await?;

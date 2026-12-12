@@ -60,6 +60,21 @@ pub fn is_integrated(vendor: u32, name: &str, dedicated_mb: u64) -> bool {
     }
 }
 
+#[cfg(not(windows))]
+pub fn detect() -> Hardware {
+    Hardware {
+        cpu: "Apple Silicon".into(),
+        cores: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4),
+        ram_gb: 8,
+        gpu: "Apple GPU".into(),
+        gpu_integrated: true,
+        width: 0,
+        height: 0,
+        refresh_hz: 0,
+    }
+}
+
+#[cfg(windows)]
 pub fn detect() -> Hardware {
     let cpu = crate::winreg::get_machine_string(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")
         .unwrap_or_default();

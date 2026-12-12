@@ -1,0 +1,59 @@
+name: mac
+# Builds Relay for macOS (Apple Silicon and Intel) and attaches the disk images to the
+# release of the pushed tag. Apple only builds .app bundles on macOS, so this runs on a
+# GitHub macOS runner. The DMGs are unsigned: first launch needs a right-click → Open
+# (or "System Settings → Privacy & Security → Open Anyway"), like any app outside the
+# App Store without a paid Apple certificate.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+env:
+  # Relay Online's live address, baked into the build (the same value release.ps1 uses).
+  RELAY_ONLINE_URL: https://relay.desires-c82.workers.dev
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v4
+
+      - name: Build for Apple Silicon
+        run: npx tauri build --target aarch64-apple-darwin --bundles app,dmg
+
+      - name: Build for Intel
+        run: npx tauri build --target x86_64-apple-darwin --bundles app,dmg
+
+      - name: Collect disk images
+        run: |
+          mkdir -p dist-mac
+          find src-tauri/target -name "*.dmg" -exec cp {} dist-mac/ \;
+          ls -la dist-mac
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" dist-mac/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Save the images for testing
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-macos
+          path: dist-mac/*.dmg

@@ -181,12 +181,22 @@ fn dir_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir).map(|it| it.flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()).unwrap_or(0)
 }
 
+#[cfg(windows)]
 fn free_space(dir: &Path) -> Option<u64> {
     use windows::core::HSTRING;
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let mut free = 0u64;
     unsafe { GetDiskFreeSpaceExW(&HSTRING::from(dir.as_os_str()), Some(&mut free), None, None) }.ok()?;
     Some(free)
+}
+
+#[cfg(not(windows))]
+fn free_space(dir: &Path) -> Option<u64> {
+    let out = std::process::Command::new("df").arg("-k").arg(dir).output().ok()?;
+    let line = String::from_utf8_lossy(&out.stdout).lines().nth(1)?;
+    // df -k: filesystem, blocks, used, available, ... in 1K blocks.
+    let available_kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
+    Some(available_kb * 1024)
 }
 
 impl Storage {

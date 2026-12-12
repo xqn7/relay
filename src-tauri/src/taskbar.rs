@@ -2,6 +2,8 @@
 //! main window as WM_COMMAND, so the window is subclassed to catch them. Everything here runs
 //! on the main (UI) thread, which owns the window and the taskbar COM object.
 
+#[cfg(windows)]
+mod imp {
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
@@ -64,7 +66,9 @@ impl Default for Shown {
 }
 
 /// Call on the main thread, before the window is first shown.
-pub fn attach(app: &AppHandle, hwnd: HWND) {
+pub fn attach(app: &AppHandle, hwnd: Option<isize>) {
+    let Some(hwnd) = hwnd else { return };
+    let hwnd = HWND(hwnd as *mut _);
     let _ = APP.set(app.clone());
     // SAFETY: the subclass procedure is a plain function; the window outlives the app's setup.
     unsafe {
@@ -288,3 +292,17 @@ mod tests {
         assert!(play.iter().any(|&a| a > 0 && a < 255));
     }
 }
+}
+
+#[cfg(windows)]
+pub use imp::{attach, set_playing, set_tips};
+
+/// The taskbar is a Windows thing; the thumb buttons exist only there.
+#[cfg(not(windows))]
+pub fn attach(_app: &tauri::AppHandle, _hwnd: Option<isize>) {}
+
+#[cfg(not(windows))]
+pub fn set_playing(_app: &tauri::AppHandle, _playing: bool) {}
+
+#[cfg(not(windows))]
+pub fn set_tips(_app: &tauri::AppHandle, _tips: [String; 4]) {}

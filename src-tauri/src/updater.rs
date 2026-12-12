@@ -21,7 +21,14 @@ const RELEASES_API: &str = "https://api.github.com/repos/xqn7/relay/releases";
 const MAX_NOTES: usize = 8000;
 /// The release signing key's public half (the private half never leaves the release PC).
 const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZBMkMyRTdCNjQ1NjIwNTEKUldSUklGWmtleTRzK2kvNFQ5R2dOV0lhcXhUS1V0ZGVJOUFtVDUrWW5qOE01bmYxNmY5MVNsUUgK";
+#[cfg(windows)]
 const PLATFORM: &str = "windows-x86_64";
+/// macOS rows don't exist in today's update feed, so mac installs simply never see an update
+/// through this; they update by downloading a new DMG.
+#[cfg(all(not(windows), target_arch = "aarch64"))]
+const PLATFORM: &str = "darwin-aarch64";
+#[cfg(all(not(windows), target_arch = "x86_64"))]
+const PLATFORM: &str = "darwin-x86_64";
 const MAX_INSTALLER_BYTES: u64 = 200 * 1024 * 1024;
 
 #[derive(Clone, Serialize, Debug, PartialEq)]

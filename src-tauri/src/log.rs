@@ -3,9 +3,12 @@
 //! include them in its copied details. The previous run's log is kept as relay.old.log.
 
 use std::io::{Read, Seek, SeekFrom};
+#[cfg(windows)]
 use std::os::windows::io::IntoRawHandle;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
 use windows::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
 
 const LOG: &str = "relay.log";
@@ -19,6 +22,10 @@ static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// Sends this process's stderr to the log file. Rust looks the handle up on every write, so
 /// everything printed from now on lands there.
+#[cfg(not(windows))]
+pub fn start(_dir: &Path) {}
+
+#[cfg(windows)]
 pub fn start(dir: &Path) {
     // A debug run prints to the terminal it was started from.
     if cfg!(debug_assertions) {

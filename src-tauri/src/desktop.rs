@@ -184,18 +184,24 @@ pub fn is_game(state: &AppState) -> bool {
 /// Adds or removes the Windows startup entry. Re-written on every start while on, so it keeps
 /// pointing at the installed exe after an update.
 pub fn sync_autostart(state: &AppState) {
-    let on = state.db.pref::<bool>("startWithWindows").unwrap_or(false);
-    let result = if on {
-        match std::env::current_exe() {
-            Ok(exe) => crate::winreg::set_user_string(RUN_KEY, crate::app_name(), &format!("\"{}\" {TRAY_ARG}", exe.display())),
-            Err(e) => Err(windows::core::Error::new(windows::core::HRESULT(-1), e.to_string())),
+    #[cfg(windows)]
+    {
+        let on = state.db.pref::<bool>("startWithWindows").unwrap_or(false);
+        let result: Result<(), String> = if on {
+            match std::env::current_exe() {
+                Ok(exe) => crate::winreg::set_user_string(RUN_KEY, crate::app_name(), &format!("\"{}\" {TRAY_ARG}", exe.display())).map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            }
+        } else {
+            crate::winreg::delete_user_value(RUN_KEY, crate::app_name()).map_err(|e| e.to_string())
+        };
+        if let Err(e) = result {
+            eprintln!("start with Windows entry failed: {e}");
         }
-    } else {
-        crate::winreg::delete_user_value(RUN_KEY, crate::app_name())
-    };
-    if let Err(e) = result {
-        eprintln!("start with Windows entry failed: {e}");
     }
+    // macOS: started from Login Items, which Relay can't write to without more plumbing.
+    #[cfg(not(windows))]
+    let _ = state;
 }
 
 // ---- settings ---------------------------------------------------------------------------------

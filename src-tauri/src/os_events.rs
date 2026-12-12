@@ -2,43 +2,10 @@
 //! mini player shortcut (RegisterHotKey) and foreground-window changes, which drive Game mode
 //! (SetWinEventHook). Both arrive as messages, so nothing polls.
 
-use crate::AppState;
-use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
-use tauri::{AppHandle, Emitter, Manager};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
-use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KillTimer, PeekMessageW, PostThreadMessageW, SetTimer,
-    EVENT_SYSTEM_FOREGROUND, MSG, PM_NOREMOVE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_HOTKEY, WM_TIMER, WM_USER,
-};
-
 pub const MOD_ALT: u32 = 0x1;
 pub const MOD_CONTROL: u32 = 0x2;
 pub const MOD_SHIFT: u32 = 0x4;
 pub const MOD_WIN: u32 = 0x8;
-/// Holding the keys down fires once, not on every key repeat.
-const MOD_NOREPEAT: u32 = 0x4000;
-
-const HOTKEY_ID: i32 = 1;
-const WM_SET_SHORTCUT: u32 = WM_APP + 1;
-const WM_CHECK_GAME: u32 = WM_APP + 2;
-/// Games often switch to fullscreen a moment after their window comes to the front, so the
-/// check runs once more after this.
-const RECHECK_MS: u32 = 3000;
-
-static APP: OnceLock<AppHandle> = OnceLock::new();
-static THREAD: AtomicU32 = AtomicU32::new(0);
-static GAME_MODE: AtomicBool = AtomicBool::new(false);
-static SHORTCUT_OK: AtomicBool = AtomicBool::new(true);
-
-thread_local! {
-    static RECHECK_TIMER: Cell<usize> = const { Cell::new(0) };
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shortcut {
@@ -81,6 +48,42 @@ fn key_code(key: &str) -> Option<u32> {
     }
     let n: u32 = key.strip_prefix('f')?.parse().ok()?;
     (1..=24).contains(&n).then_some(0x70 + n - 1)
+}
+
+#[cfg(windows)]
+mod imp {
+use super::Shortcut;
+use crate::AppState;
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
+use tauri::{AppHandle, Emitter, Manager};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
+use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KillTimer, PeekMessageW, PostThreadMessageW, SetTimer,
+    EVENT_SYSTEM_FOREGROUND, MSG, PM_NOREMOVE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_HOTKEY, WM_TIMER, WM_USER,
+};
+
+const HOTKEY_ID: i32 = 1;
+/// Holding the keys down fires once, not on every key repeat.
+const MOD_NOREPEAT: u32 = 0x4000;
+const WM_SET_SHORTCUT: u32 = WM_APP + 1;
+const WM_CHECK_GAME: u32 = WM_APP + 2;
+/// Games often switch to fullscreen a moment after their window comes to the front, so the
+/// check runs once more after this.
+const RECHECK_MS: u32 = 3000;
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static THREAD: AtomicU32 = AtomicU32::new(0);
+static GAME_MODE: AtomicBool = AtomicBool::new(false);
+static SHORTCUT_OK: AtomicBool = AtomicBool::new(true);
+
+thread_local! {
+    static RECHECK_TIMER: Cell<usize> = const { Cell::new(0) };
 }
 
 pub fn start(app: AppHandle, shortcut: Option<Shortcut>) {
@@ -209,6 +212,32 @@ fn fullscreen_app_in_front() -> bool {
             .unwrap_or(false)
     }
 }
+
+}
+
+#[cfg(windows)]
+pub use imp::{set_game_mode, set_shortcut, start};
+#[allow(unused_imports)]
+pub use imp::shortcut_ok;
+
+/// macOS has no global hotkey registration or fullscreen-game detection wired up here;
+/// the mini player opens from the UI, and Game mode simply never engages.
+#[cfg(not(windows))]
+pub fn start(_app: tauri::AppHandle, _shortcut: Option<Shortcut>) {}
+
+#[cfg(not(windows))]
+pub fn shortcut_ok() -> bool {
+    true
+}
+
+#[cfg(not(windows))]
+pub fn set_shortcut(_shortcut: Option<Shortcut>) {}
+
+#[cfg(not(windows))]
+pub fn recheck_game() {}
+
+#[cfg(not(windows))]
+pub fn set_game_mode(_enabled: bool) {}
 
 #[cfg(test)]
 mod tests {

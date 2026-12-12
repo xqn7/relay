@@ -570,6 +570,7 @@ pub async fn lock_unlock_pin(state: St<'_>, pin: String) -> AppResult<()> {
 }
 
 /// Windows Hello over Relay's window; unlocks when it says yes.
+#[cfg(windows)]
 #[tauri::command]
 pub async fn lock_unlock_hello(app: tauri::AppHandle, state: St<'_>, message: String) -> AppResult<bool> {
     use tauri::Manager;
@@ -586,6 +587,12 @@ pub async fn lock_unlock_hello(app: tauri::AppHandle, state: St<'_>, message: St
     Ok(ok)
 }
 
+/// macOS has no Hello equivalent wired up; the PIN lock is the lock there.
+#[cfg(not(windows))]
+#[tauri::command]
+pub async fn lock_unlock_hello(_state: St<'_>, _message: String) -> AppResult<bool> {
+    Err(AppError::new("no_hello", ""))
+}
 /// Clears listening history: "hour", "day", "week" or "all".
 #[tauri::command]
 pub fn history_clear(state: St, range: String) -> AppResult<usize> {

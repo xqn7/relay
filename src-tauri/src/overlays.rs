@@ -8,11 +8,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-};
 
 pub const MINI: &str = "mini";
 pub const LYRICS: &str = "lyrics";
@@ -119,6 +114,7 @@ fn build(app: &AppHandle, label: &'static str) -> tauri::Result<WebviewWindow> {
         builder = builder.effects(WindowEffectsConfig { effects: vec![Effect::Acrylic], ..Default::default() });
     }
     let window = builder.build()?;
+    #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         tool_window(hwnd);
         if blur {
@@ -143,8 +139,18 @@ fn build(app: &AppHandle, label: &'static str) -> tauri::Result<WebviewWindow> {
 // After creation, overlays are only changed through Win32: Tauri's runtime keeps its own copy
 // of the window's state (hidden, since it was never shown through Tauri, which would take focus)
 // and writes it back on many calls (resize, click-through, always on top), hiding the window.
+// (Windows only: macOS has no shared webview state to fight over.)
 
-fn ex_style(hwnd: HWND, set: u32, clear: u32) {
+#[cfg(windows)]
+mod imp {
+use tauri::WebviewWindow;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowLongPtrW, IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+};
+
+pub fn ex_style(hwnd: HWND, set: u32, clear: u32) {
     // SAFETY: reading and updating the extended style of our own window.
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
@@ -153,7 +159,7 @@ fn ex_style(hwnd: HWND, set: u32, clear: u32) {
 }
 
 /// Unlocked desktop lyrics take the mouse; locked ones let every click through.
-fn set_click_through(window: &WebviewWindow, on: bool) {
+pub fn set_click_through(window: &WebviewWindow, on: bool) {
     let Ok(hwnd) = window.hwnd() else { return };
     let bits = (WS_EX_TRANSPARENT | WS_EX_LAYERED).0;
     if on {
@@ -163,12 +169,12 @@ fn set_click_through(window: &WebviewWindow, on: bool) {
     }
 }
 
-fn is_shown(window: &WebviewWindow) -> bool {
+pub fn is_shown(window: &WebviewWindow) -> bool {
     // SAFETY: a read-only query about our own window.
     window.hwnd().is_ok_and(|h| unsafe { IsWindowVisible(h) }.as_bool())
 }
 
-fn hide(window: &WebviewWindow) {
+pub fn hide(window: &WebviewWindow) {
     if let Ok(hwnd) = window.hwnd() {
         // SAFETY: hides our own window.
         let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
@@ -176,7 +182,7 @@ fn hide(window: &WebviewWindow) {
 }
 
 /// Moves (and optionally resizes) without touching z-order or focus.
-fn set_bounds(window: &WebviewWindow, x: i32, y: i32, size: Option<(i32, i32)>) {
+pub fn set_bounds(window: &WebviewWindow, x: i32, y: i32, size: Option<(i32, i32)>) {
     let Ok(hwnd) = window.hwnd() else { return };
     let (w, h, keep) = match size {
         Some((w, h)) => (w, h, SWP_NOACTIVATE | SWP_NOZORDER),
@@ -187,7 +193,7 @@ fn set_bounds(window: &WebviewWindow, x: i32, y: i32, size: Option<(i32, i32)>) 
 }
 
 /// Always on top (or not), without showing or activating.
-fn set_on_top(window: &WebviewWindow, on_top: bool) {
+pub fn set_on_top(window: &WebviewWindow, on_top: bool) {
     let Ok(hwnd) = window.hwnd() else { return };
     let after = if on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
     // SAFETY: changes only our own window's z-order.
@@ -195,11 +201,11 @@ fn set_on_top(window: &WebviewWindow, on_top: bool) {
 }
 
 /// Keeps the window out of Alt+Tab.
-fn tool_window(hwnd: HWND) {
+pub fn tool_window(hwnd: HWND) {
     ex_style(hwnd, WS_EX_TOOLWINDOW.0, 0);
 }
 
-fn round_corners(hwnd: HWND) {
+pub fn round_corners(hwnd: HWND) {
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE};
     let pref = DWMWCP_ROUND;
     // SAFETY: the attribute value is a DWORD-sized enum passed by pointer with its size.
@@ -208,18 +214,68 @@ fn round_corners(hwnd: HWND) {
     };
 }
 
+/// Shows without taking focus, so a fullscreen game stays in front and fullscreen, and puts it
+/// back on top, since a game may have gone topmost since.
+pub fn show_quietly(window: &WebviewWindow, on_top: bool) {
+    let Ok(hwnd) = window.hwnd() else { return };
+    let after = if on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+    // SAFETY: shows our own window and sets its z-order; no size, position or focus change.
+    let _ = unsafe { SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+}
+
+}
+
+#[cfg(windows)]
+pub use imp::{hide, is_shown, round_corners, set_bounds, set_click_through, set_on_top, show_quietly, tool_window};
+
+/// macOS twins, on Tauri's own window APIs. `show` doesn't take focus here, so the
+/// "quietly" part holds too.
+#[cfg(not(windows))]
+mod imp {
+use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
+
+pub fn set_click_through(window: &WebviewWindow, on: bool) {
+    let _ = window.set_ignore_cursor_events(on);
+}
+
+pub fn is_shown(window: &WebviewWindow) -> bool {
+    window.is_visible().unwrap_or(false)
+}
+
+pub fn hide(window: &WebviewWindow) {
+    let _ = window.hide();
+}
+
+pub fn set_bounds(window: &WebviewWindow, x: i32, y: i32, size: Option<(i32, i32)>) {
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    if let Some((w, h)) = size {
+        let _ = window.set_size(PhysicalSize::new(w as u32, h as u32));
+    }
+}
+
+pub fn set_on_top(window: &WebviewWindow, on_top: bool) {
+    let _ = window.set_always_on_top(on_top);
+}
+
+pub fn show_quietly(window: &WebviewWindow, on_top: bool) {
+    let _ = window.set_always_on_top(on_top);
+    let _ = window.show();
+}
+}
+
+#[cfg(not(windows))]
+pub use imp::{hide, is_shown, set_bounds, set_click_through, set_on_top, show_quietly};
+
+/// Windows 11's rounded corners and blur don't exist on macOS; the pill draws itself.
+#[cfg(windows)]
 fn is_windows_11() -> bool {
     let build = crate::winreg::get_machine_string(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber");
     build.and_then(|b| b.parse::<u32>().ok()).is_some_and(|b| b >= 22000)
 }
 
-/// Shows without taking focus, so a fullscreen game stays in front and fullscreen, and puts it
-/// back on top, since a game may have gone topmost since.
-fn show_quietly(window: &WebviewWindow, on_top: bool) {
-    let Ok(hwnd) = window.hwnd() else { return };
-    let after = if on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
-    // SAFETY: shows our own window and sets its z-order; no size, position or focus change.
-    let _ = unsafe { SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+#[cfg(not(windows))]
+fn is_windows_11() -> bool {
+    false
 }
 
 /// The work area (screen minus taskbar) of the primary monitor, and its scale.
