@@ -4,7 +4,9 @@
   import { fade, fly } from "svelte/transition";
   import Backdrop from "../lib/backdrop/Backdrop.svelte";
   import Menu from "../lib/components/Menu.svelte";
+  import { api } from "../lib/api";
   import { t } from "../lib/i18n/index.svelte";
+  import { dialogs } from "../lib/stores/dialogs.svelte";
   import { dnd } from "../lib/stores/dnd.svelte";
   import { nowArt } from "../lib/stores/art.svelte";
   import { player } from "../lib/stores/player.svelte";
@@ -50,6 +52,26 @@
     const offDrag = listen<string>("file-drag", ({ payload }) => {
       ui.filesOver = payload === "enter";
     });
+    // A link dragged in from a browser: one song plays at once, a list opens in the
+    // import dialog (the same either does pasted into search).
+    const offUrl = listen<string>("url-drop", ({ payload }) => {
+      const url = payload
+        .split("\n")
+        .map((u) => u.trim())
+        .filter(Boolean)[0];
+      if (!url) return;
+      api
+        .importPreview(url)
+        .then((list) => {
+          if (list.tracks.length === 1) {
+            player.playTracks(list.tracks, 0);
+            ui.toast(t("online.sharedPlaying", { title: list.tracks[0].title }), "check");
+          } else {
+            dialogs.open({ kind: "import", url });
+          }
+        })
+        .catch(() => dialogs.open({ kind: "import", url }));
+    });
     const offAdd = listen<{ done: number; total: number; finished: boolean; failed: string[]; converting: boolean }>("local-progress", ({ payload: p }) => {
       if (p.total === 0) {
         if (p.finished) ui.toast(t("local.nothingToAdd"), "info");
@@ -68,6 +90,7 @@
     return () => {
       offDrag.then((f) => f());
       offAdd.then((f) => f());
+      offUrl.then((f) => f());
     };
   });
 

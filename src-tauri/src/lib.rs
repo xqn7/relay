@@ -338,11 +338,28 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         // Files dragged in from anywhere go to Local music. The page only shows the reaction;
         // the paths never pass through the webview.
         if let tauri::WindowEvent::DragDrop(drop) = event {
+            // A link dragged in from a browser opens like one from search; only files go to
+            // Local music. Both can arrive in the same drop.
             let kind = match drop {
                 tauri::DragDropEvent::Enter { .. } => "enter",
                 tauri::DragDropEvent::Over { .. } => return,
                 tauri::DragDropEvent::Drop { paths, .. } => {
-                    local::add(state.clone(), paths.clone());
+                    let (urls, files): (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) = paths
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .partition(|p| {
+                        p.to_str()
+                            .map_or(false, |s| s.starts_with("http://") || s.starts_with("https://") || s.starts_with("spotify:"))
+                    });
+                    if !files.is_empty() {
+                        local::add(state.clone(), files);
+                    }
+                    if !urls.is_empty() {
+                        let text = urls.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n");
+                        let _ = handle.emit("url-drop", text);
+                    }
                     "drop"
                 }
                 _ => "leave",
@@ -478,6 +495,9 @@ pub fn run() {
             online_commands::online_shares,
             online_commands::online_shares_clear,
             online_commands::online_taste,
+            online_commands::online_collab_share,
+            online_commands::online_collab_sync,
+            online_commands::online_collab_leave,
             online_commands::online_events_socket,
             online_commands::online_set_sync,
             online_commands::online_sync_now,

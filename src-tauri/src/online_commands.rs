@@ -153,6 +153,24 @@ pub async fn online_taste(state: St<'_>, username: Option<String>) -> AppResult<
     online::taste(&state, &current(&state)?.id, username.as_deref()).await
 }
 
+/// Opens one of this account's playlists to a friend: both build it from now on.
+#[tauri::command]
+pub async fn online_collab_share(state: St<'_>, playlist_id: String, username: String) -> AppResult<()> {
+    online::collab_share(&state, &current(&state)?.id, &playlist_id, &username).await
+}
+
+/// Reads every shared playlist and makes the local copies match.
+#[tauri::command]
+pub async fn online_collab_sync(state: St<'_>) -> AppResult<serde_json::Value> {
+    online::collab_sync(&state, &current(&state)?.id).await
+}
+
+/// Ends one shared playlist (the local copies keep their songs).
+#[tauri::command]
+pub async fn online_collab_leave(state: St<'_>, server_id: u64) -> AppResult<()> {
+    online::collab_leave(&state, &current(&state)?.id, server_id).await
+}
+
 /// The address the page connects to for live pushes (a one-minute ticket).
 #[tauri::command]
 pub async fn online_events_socket(state: St<'_>) -> AppResult<String> {

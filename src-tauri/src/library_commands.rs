@@ -5,6 +5,7 @@ use crate::commands::{current, St};
 use crate::error::{AppError, AppResult};
 use crate::importer::{self, LikedSource, Target};
 use crate::library::{self, Followed, Hidden, Item, Overview, PlaylistDetail, Removed, TrashEntry};
+use crate::online;
 use crate::sources::{is_import_only, AlbumPage, ArtistCard, ArtistPage, Collection, RemoteList, Track, LOCAL, SOUNDCLOUD, YOUTUBE};
 use crate::{local, m3u, matching, AppState};
 use serde::Serialize;
@@ -69,7 +70,10 @@ pub fn playlist_delete(state: St, id: String) -> AppResult<()> {
 #[tauri::command]
 pub fn playlist_add(state: St, id: String, tracks: Vec<Track>) -> AppResult<usize> {
     check_tracks(&tracks)?;
-    library::add_tracks(&state.db, &current(&state)?.id, &id, &tracks)
+    let account = current(&state)?.id;
+    let added = library::add_tracks(&state.db, &account, &id, &tracks)?;
+    online::collab_maybe_push(state.inner(), &account, &id);
+    Ok(added)
 }
 
 #[tauri::command]
@@ -77,7 +81,10 @@ pub fn playlist_remove(state: St, id: String, item_ids: Vec<String>) -> AppResul
     if item_ids.len() > MAX_BATCH {
         return Err(AppError::new("invalid_input", "too many items"));
     }
-    library::remove_items(&state.db, &current(&state)?.id, &id, &item_ids)
+    let account = current(&state)?.id;
+    let removed = library::remove_items(&state.db, &account, &id, &item_ids)?;
+    online::collab_maybe_push(state.inner(), &account, &id);
+    Ok(removed)
 }
 
 #[tauri::command]
@@ -90,13 +97,19 @@ pub fn playlist_restore_items(state: St, id: String, rows: Vec<Removed>) -> AppR
 
 #[tauri::command]
 pub fn playlist_move(state: St, id: String, item_id: String, to: usize) -> AppResult<()> {
-    library::move_item(&state.db, &current(&state)?.id, &id, &item_id, to)
+    let account = current(&state)?.id;
+    library::move_item(&state.db, &account, &id, &item_id, to)?;
+    online::collab_maybe_push(state.inner(), &account, &id);
+    Ok(())
 }
 
 #[tauri::command]
 pub fn playlist_replace(state: St, id: String, item_id: String, track: Track) -> AppResult<()> {
     check_tracks(std::slice::from_ref(&track))?;
-    library::replace_item(&state.db, &current(&state)?.id, &id, &item_id, &track)
+    let account = current(&state)?.id;
+    library::replace_item(&state.db, &account, &id, &item_id, &track)?;
+    online::collab_maybe_push(state.inner(), &account, &id);
+    Ok(())
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-<!-- Friends (Relay Online): the account friends add, what they can see, the
+<!-- Friends (Relay Online): friends, what they can see, playlists built together, the
      listen-together room and the server Relay talks to. -->
 <script lang="ts">
   import { api, isAppError } from "../lib/api";
@@ -7,23 +7,16 @@
   import Icon from "../lib/components/Icon.svelte";
   import Toggle from "../lib/components/Toggle.svelte";
   import { t } from "../lib/i18n/index.svelte";
-  import { dialogs } from "../lib/stores/dialogs.svelte";
   import { online } from "../lib/stores/online.svelte";
   import { ui } from "../lib/stores/ui.svelte";
   import SettingRow from "../shell/settings/SettingRow.svelte";
 
   // ---- account ----
-  // There is no form here on purpose: the name and password from the sign-in that opens
-  // Relay make the online account. Only the password is asked back, and only for accounts
-  // that made the two accounts before they were one thing.
-  let password = $state("");
-  let accountError = $state("");
-  let accountBusy = $state(false);
+  // The online account is the Relay sign-in: same name, same password, made at sign-up.
+  // Its care lives on the profile page now; this page is about friends.
   let activityError = $state("");
 
   const username = $derived(online.status?.username ?? null);
-  /** The name sign-up saved for automatic connecting, until the online account exists. */
-  const pending = $derived(online.status?.pending ?? null);
 
   function accountErrorText(e: unknown): string {
     const code = isAppError(e) ? e.code : "";
@@ -36,49 +29,6 @@
     if (code === "no_friend") return t("online.notFriends");
     if (code === "online_signed_out") return t("online.signedOut");
     return t("error.generic");
-  }
-
-  async function finishAccount() {
-    accountError = "";
-    accountBusy = true;
-    try {
-      const name = await api.onlineFinish(password);
-      password = "";
-      await online.load();
-      ui.toast(t("online.created", { name }), "check");
-    } catch (e) {
-      accountError = accountErrorText(e);
-    } finally {
-      accountBusy = false;
-    }
-  }
-
-  async function signOut() {
-    await api.onlineSignOut();
-    await online.load();
-    ui.toast(t("online.signedOut"), "check");
-  }
-
-  function deleteAccount() {
-    // Deleting needs the Relay password, and this card has no error line of its own.
-    dialogs.open({
-      kind: "prompt",
-      title: t("online.deleteTitle"),
-      body: t("online.deleteBody"),
-      label: t("auth.password"),
-      value: "",
-      type: "password",
-      confirm: t("online.delete"),
-      onConfirm: async (pw) => {
-        try {
-          await api.onlineDelete(pw);
-          await online.load();
-          ui.toast(t("online.deleted"), "check");
-        } catch (e) {
-          ui.toast(accountErrorText(e), "alert");
-        }
-      },
-    });
   }
 
   // ---- friends ----
@@ -227,31 +177,6 @@
   {/if}
 
   {#if online.available}
-    <h3>{t("online.account")}</h3>
-    <div class="card">
-      {#if username}
-        <SettingRow label={t("online.yourName")} desc={t("online.yourNameDesc", { name: username })}>
-          <div class="buttons">
-            <Button variant="ghost" onclick={signOut}>{t("online.signOut")}</Button>
-            <Button variant="secondary" onclick={deleteAccount}>{t("online.delete")}</Button>
-          </div>
-        </SettingRow>
-      {:else}
-        <div class="form">
-          <p class="desc">{t("online.autoNote")}</p>
-          {#if pending}
-            <p class="desc connecting"><Icon name="cloud" size={14} />{t("online.connectingAs", { name: pending })}</p>
-          {:else}
-            <Field label={t("auth.password")} type="password" bind:value={password} autocomplete="current-password" error={accountError} />
-            <div class="actions">
-              <Button variant="primary" busy={accountBusy} disabled={!password} onclick={finishAccount}>{t("online.finish")}</Button>
-            </div>
-          {/if}
-          {#if accountError && pending}<p class="error"><Icon name="alert" size={14} />{accountError}</p>{/if}
-        </div>
-      {/if}
-    </div>
-
     <h3>{t("online.friends")}</h3>
     <div class="card">
       <div class="form">
@@ -325,6 +250,27 @@
         </p>
       {:else}
         <p class="desc">{t("online.sharedEmpty")}</p>
+      {/if}
+    </div>
+
+    <h3>{t("playlists.section")}</h3>
+    <div class="card">
+      {#if online.collabs?.length}
+        <ul class="requests">
+          {#each online.collabs as collab (collab.id)}
+            <li>
+              <button class="name link" onclick={() => ui.open({ name: "playlist", id: collab.localId })}>
+                {collab.title}
+                <span class="listening"><Icon name="users" size={12} />{t("playlists.with", { name: collab.other })}</span>
+              </button>
+              <span class="buttons">
+                <Button variant="ghost" onclick={() => online.leaveCollab(collab.id).catch(() => {})}>{t("playlists.leave")}</Button>
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="desc">{t("playlists.empty")}</p>
       {/if}
     </div>
 
@@ -432,12 +378,6 @@
     display: grid;
     gap: 12px;
     padding: 16px;
-  }
-  .connecting {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--text-1);
   }
   .desc {
     margin: 0;

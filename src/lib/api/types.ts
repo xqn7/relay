@@ -407,6 +407,15 @@ export interface OnlineFriend {
   activity: OnlineActivity | null;
 }
 
+/** A playlist this account builds with a friend. */
+export interface OnlineCollab {
+  id: number;
+  mine: boolean;
+  title: string;
+  other: string;
+  localId: string;
+}
+
 export interface OnlineFriends {
   friends: OnlineFriend[];
   /** Usernames that asked to be friends. */

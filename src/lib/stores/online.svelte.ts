@@ -2,7 +2,7 @@
 //
 // Everything here is optional. Without a server (or without an online account) Relay stays
 // a local player: the store simply has nothing in it.
-import { api, artistLine, type OnlineFriend, type OnlineFriends, type OnlineShare, type OnlineStatus, type SourceId, type Track } from "../api";
+import { api, artistLine, type OnlineCollab, type OnlineFriend, type OnlineFriends, type OnlineShare, type OnlineStatus, type SourceId, type Track } from "../api";
 import { t } from "../i18n/index.svelte";
 import type { QueueState } from "../player/queue";
 import { RoomClient, type RoomState } from "../online/room.svelte";
@@ -94,6 +94,7 @@ class OnlineStore {
     this.activityOn = await api.onlineActivityOn().catch(() => this.activityOn);
     await this.refreshFriends();
     this.refreshShares();
+    void this.refreshCollabs();
     this.openEvents();
   }
 
@@ -189,6 +190,31 @@ class OnlineStore {
 
   // ---- live pushes --------------------------------------------------------------------------
 
+  /** The playlists this account builds with friends, after the local copies caught up. */
+  collabs = $state<OnlineCollab[] | null>(null);
+
+  /** Reads the shared playlists; a brand-new one is announced in a toast. */
+  async refreshCollabs(): Promise<void> {
+    if (!this.status?.username) {
+      this.collabs = null;
+      return;
+    }
+    const before = new Set((this.collabs ?? []).map((c) => c.id));
+    const next = await api.onlineCollabSync().catch(() => null);
+    if (!next) return;
+    this.collabs = next;
+    const fresh = next.find((c) => !before.has(c.id));
+    if (fresh && before.size + next.length > 0) {
+      ui.toast(t("playlists.added", { title: fresh.title, name: fresh.other }), "check");
+    }
+  }
+
+  /** Ends one shared playlist: the other side hears about it too. */
+  async leaveCollab(serverId: number): Promise<void> {
+    await api.onlineCollabLeave(serverId);
+    this.collabs = (this.collabs ?? []).filter((c) => c.id !== serverId);
+  }
+
   /** Opens the socket the server pushes "friends changed" and "a share arrived" on. */
   private openEvents(): void {
     this.closeEvents();
@@ -229,6 +255,7 @@ class OnlineStore {
         if (m.type === "friends") void this.refreshFriends();
         if (m.type === "share") void this.refreshShares();
         if (m.type === "activity") void this.refreshFriends();
+        if (m.type === "playlists") void this.refreshCollabs();
       } catch {
         // Anything unexpected says nothing.
       }

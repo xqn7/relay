@@ -1,7 +1,7 @@
 <!-- The account's profile: banner, picture and name, play stats for all time, top songs and
      artists, and the way into Wrapped. -->
 <script lang="ts">
-  import { api, type Stats } from "../lib/api";
+  import { api, isAppError, type Stats } from "../lib/api";
   import Avatar from "../lib/components/Avatar.svelte";
   import Button from "../lib/components/Button.svelte";
   import IconButton from "../lib/components/IconButton.svelte";
@@ -13,7 +13,9 @@
   import { openArtist } from "../lib/navigate";
   import { changeProfileImage, removeProfileImage, renameProfile } from "../lib/profileActions";
   import { history } from "../lib/stores/history.svelte";
-  import { menu } from "../lib/stores/menu.svelte";
+  import { menu, type MenuItem } from "../lib/stores/menu.svelte";
+  import { dialogs } from "../lib/stores/dialogs.svelte";
+  import { online } from "../lib/stores/online.svelte";
   import { session } from "../lib/stores/session.svelte";
   import { ui } from "../lib/stores/ui.svelte";
   import { monthPeriod, yearPeriod } from "../lib/wrapped/cards";
@@ -44,13 +46,81 @@
   const since = $derived(stats?.firstPlay ? new Date(stats.firstPlay * 1000).toLocaleDateString(i18n.lang, { month: "long", year: "numeric" }) : null);
   const num = (n: number) => n.toLocaleString(i18n.lang);
 
+  function onlineError(e: unknown): string {
+    const code = isAppError(e) ? e.code : "";
+    if (code === "wrong_login") return t("online.wrongLogin");
+    if (code === "too_many_tries" || code === "too_many") return t("online.tooManyTries");
+    if (["service_error", "offline", "network", "timeout"].includes(code)) return t("online.serverUnreachable");
+    return t("error.generic");
+  }
+
+  /** Finishes the online account that comes with the Relay sign-in (old accounts only). */
+  function connectOnline() {
+    dialogs.open({
+      kind: "prompt",
+      title: t("online.finish"),
+      body: t("online.autoNote"),
+      label: t("auth.password"),
+      value: "",
+      type: "password",
+      confirm: t("online.finish"),
+      onConfirm: async (pw) => {
+        try {
+          const name = await api.onlineFinish(pw);
+          await online.load();
+          ui.toast(t("online.created", { name }), "check");
+        } catch (e) {
+          ui.toast(onlineError(e), "alert");
+        }
+      },
+    });
+  }
+
+  function signOutOnline() {
+    api
+      .onlineSignOut()
+      .then(() => online.load())
+      .then(() => ui.toast(t("online.signedOut"), "check"))
+      .catch((e) => ui.toast(onlineError(e), "alert"));
+  }
+
+  function deleteOnline() {
+    dialogs.open({
+      kind: "prompt",
+      title: t("online.deleteTitle"),
+      body: t("online.deleteBody"),
+      label: t("auth.password"),
+      value: "",
+      type: "password",
+      confirm: t("online.delete"),
+      onConfirm: async (pw) => {
+        try {
+          await api.onlineDelete(pw);
+          await online.load();
+          ui.toast(t("online.deleted"), "check");
+        } catch (e) {
+          ui.toast(onlineError(e), "alert");
+        }
+      },
+    });
+  }
+
   function editMenu(e: MouseEvent) {
+    const items: MenuItem[] = [];
+    // Relay Online rides on this account: its care lives here too.
+    if (online.status?.username) {
+      items.push({ label: t("online.signOut"), icon: "cloud", divider: true, action: signOutOnline });
+      items.push({ label: t("online.delete"), icon: "trash", action: deleteOnline });
+    } else if (online.available && online.status?.pending) {
+      items.push({ label: t("online.finish"), icon: "cloud", divider: true, action: connectOnline });
+    }
     menu.show(e, [
       { label: t("profile.changeAvatar"), icon: "image", action: () => changeProfileImage("avatar") },
       { label: t("profile.removeAvatar"), icon: "trash", disabled: !account?.avatar, action: () => removeProfileImage("avatar") },
       { label: t("profile.changeBanner"), icon: "crop", divider: true, action: () => changeProfileImage("banner") },
       { label: t("profile.removeBanner"), icon: "trash", disabled: !account?.banner, action: () => removeProfileImage("banner") },
       { label: t("profile.rename"), icon: "pencil", divider: true, action: renameProfile },
+      ...items,
     ]);
   }
 

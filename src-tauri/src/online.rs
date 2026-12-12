@@ -36,8 +36,9 @@ const PING_EVERY_SECS: i64 = 24 * 3600;
 pub struct Online {
     activity_seq: AtomicU64,
     sync_seq: AtomicU64,
+    collab_seq: AtomicU64,
     /// The listen-together room this account is in, shown to friends so they can join.
-    room: Mutex<Option<String>>,
+    pub room: Mutex<Option<String>>,
 }
 
 pub fn base(db: &crate::db::Db) -> AppResult<String> {
@@ -659,6 +660,20 @@ pub async fn events_socket(state: &AppState, account: &str) -> AppResult<String>
 
 // ---- activity (what friends see) -------------------------------------------------------------
 
+/// Quitting while in a room: one last activity report that no longer names the room, so
+/// friends don't see a ghost in it. Best effort, briefly awaited.
+pub fn report_room_goodbye(state: &AppState) {
+    let Ok(account) = crate::commands::current(state).map(|a| a.id) else { return };
+    if username(&state.db, &account).is_none() || !sharing(&state.db, &account) || state.private.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(body) = activity_body(state) else { return };
+    let _ = tauri::async_runtime::block_on(tokio::time::timeout(
+        std::time::Duration::from_millis(1200),
+        call_as(state, &account, Method::PUT, "/v1/activity", Some(body)),
+    ));
+}
+
 /// Called on a new song, play or pause. Sent shortly after, once, unless the session is private
 /// or this account isn't online.
 pub fn on_playback(state: &Arc<AppState>) {
@@ -713,6 +728,168 @@ fn activity_body(state: &AppState) -> Option<Value> {
 pub fn set_room(state: &Arc<AppState>, room: Option<String>) {
     *state.online.room.lock().unwrap_or_else(|p| p.into_inner()) = room;
     on_playback(state);
+}
+
+// ---- playlists built together ----------------------------------------------------------------
+
+const COLLAB_SETTLE: Duration = Duration::from_millis(2000);
+const COLLAB_MAX_TRACKS: usize = 500;
+
+fn collab_setting(playlist: &str) -> String {
+    format!("online.collab.playlist.{playlist}")
+}
+
+fn collab_local_setting(server_id: u64) -> String {
+    format!("online.collab.server.{server_id}")
+}
+
+/** Only songs from a service can travel to the other account. */
+fn collab_track_json(t: &crate::sources::Track) -> Value {
+    json!({
+        "source": t.source, "sourceId": t.source_id, "title": t.title,
+        "artist": t.artist_line(), "cover": t.cover, "durationMs": t.duration_ms,
+    })
+}
+
+fn collab_track_of(v: &Value) -> Option<crate::sources::Track> {
+    let source = v["source"].as_str()?.to_string();
+    let source_id = v["sourceId"].as_str()?.to_string();
+    if source == crate::sources::LOCAL {
+        return None;
+    }
+    let artist = v["artist"].as_str().unwrap_or("");
+    Some(crate::sources::Track {
+        id: crate::sources::Track::make_id(&source, &source_id),
+        source,
+        source_id,
+        title: v["title"].as_str().unwrap_or("").to_string(),
+        artists: if artist.is_empty() { Vec::new() } else { vec![crate::sources::ArtistRef { id: None, name: artist.to_string() }] },
+        album: None,
+        duration_ms: v["durationMs"].as_u64(),
+        cover: v["cover"].as_str().map(|c| c.to_string()),
+        is_video: false,
+        link: None,
+        via: None,
+        listens: None,
+    })
+}
+
+/// Opens one of this account's playlists to a friend: both build it from now on.
+pub async fn collab_share(state: &AppState, account: &str, playlist: &str, username: &str) -> AppResult<()> {
+    let detail = crate::library::playlist_detail(&state.db, account, playlist)?;
+    let tracks: Vec<Value> = detail
+        .items
+        .iter()
+        .filter(|i| i.track.source != crate::sources::LOCAL)
+        .take(COLLAB_MAX_TRACKS)
+        .map(|i| collab_track_json(&i.track))
+        .collect();
+    if tracks.is_empty() {
+        return Err(AppError::new("nothing_playable", "only local songs in this playlist"));
+    }
+    let r = call_as(state, account, Method::POST, "/v1/playlists/collab", Some(json!({ "username": username, "title": detail.playlist.name, "tracks": tracks }))).await?;
+    let server_id = r["id"].as_u64().ok_or_else(|| AppError::new("bad_response", "no collab id"))?;
+    state.db.device_set(&collab_setting(playlist), &server_id.to_string())?;
+    state.db.device_set(&collab_local_setting(server_id), playlist)?;
+    Ok(())
+}
+
+/// Reads every playlist this account builds with someone and makes the local copies match.
+pub async fn collab_sync(state: &AppState, account: &str) -> AppResult<Value> {
+    let r = call_as(state, account, Method::GET, "/v1/playlists/collab", None).await?;
+    let mut out: Vec<Value> = Vec::new();
+    for row in r["playlists"].as_array().cloned().unwrap_or_default() {
+        let Some(server_id) = row["id"].as_u64() else { continue };
+        let mapped = state.db.device_get(&collab_local_setting(server_id)).ok().flatten();
+        let local_id = match mapped {
+            Some(id) => id,
+            None => {
+                // A playlist a friend opened with this account: it lands in the library.
+                let title = row["title"].as_str().unwrap_or("Shared playlist");
+                let other = row["other"].as_str().unwrap_or("?");
+                let name = format!("{title} · {other}");
+                match crate::library::create_playlist(&state.db, account, &name, None) {
+                    Ok(id) => {
+                        let _ = state.db.device_set(&collab_setting(&id), &server_id.to_string());
+                        let _ = state.db.device_set(&collab_local_setting(server_id), &id);
+                        id
+                    }
+                    Err(_) => continue,
+                }
+            }
+        };
+        collab_apply(state, account, &local_id, row["tracks"].as_array().cloned().unwrap_or_default()).await;
+        out.push(json!({ "id": server_id, "mine": row["mine"].as_bool() == Some(true), "title": row["title"], "other": row["other"], "localId": local_id }));
+    }
+    Ok(json!(out))
+}
+
+/// Makes the local playlist match the server's songs: missing ones join, gone ones leave
+/// (songs only on this PC always stay).
+async fn collab_apply(state: &AppState, account: &str, local_id: &str, server_tracks: Vec<Value>) {
+    let Ok(detail) = crate::library::playlist_detail(&state.db, account, local_id) else { return };
+    let server: Vec<crate::sources::Track> = server_tracks.iter().filter_map(collab_track_of).collect();
+    let server_keys: std::collections::HashSet<String> = server.iter().map(|t| t.id.clone()).collect();
+    let mut to_remove: Vec<String> = Vec::new();
+    for item in &detail.items {
+        if item.track.source != crate::sources::LOCAL && !server_keys.contains(&item.track.id) {
+            to_remove.push(item.item_id.clone());
+        }
+    }
+    let local_keys: std::collections::HashSet<String> = detail.items.iter().map(|i| i.track.id.clone()).collect();
+    let to_add: Vec<crate::sources::Track> = server.into_iter().filter(|t| !local_keys.contains(&t.id)).collect();
+    if !to_add.is_empty() {
+        let _ = crate::library::add_tracks(&state.db, account, local_id, &to_add);
+    }
+    if !to_remove.is_empty() {
+        let _ = crate::library::remove_items(&state.db, account, local_id, &to_remove);
+    }
+}
+
+/** Ends one shared playlist: the link goes, the local copies keep their songs. */
+pub async fn collab_leave(state: &AppState, account: &str, server_id: u64) -> AppResult<()> {
+    let _ = call_as(state, account, Method::DELETE, &format!("/v1/playlists/collab/{server_id}"), None).await;
+    if let Ok(Some(local)) = state.db.device_get(&collab_local_setting(server_id)) {
+        let _ = state.db.device_delete(&collab_setting(&local));
+    }
+    let _ = state.db.device_delete(&collab_local_setting(server_id));
+    Ok(())
+}
+
+/** A playlist this account shares was changed: the other side gets the new songs shortly. */
+pub fn collab_maybe_push(state: &Arc<AppState>, account: &str, playlist: &str) {
+    let mapped = state.db.device_get(&collab_setting(playlist)).ok().flatten();
+    if mapped.is_none() {
+        return;
+    }
+    let seq = state.online.collab_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let (state, account, playlist) = (state.clone(), account.to_string(), playlist.to_string());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(COLLAB_SETTLE).await;
+        if state.online.collab_seq.load(Ordering::SeqCst) != seq {
+            return;
+        }
+        if !matches!(crate::commands::current(&state), Ok(current) if current.id == account) {
+            return;
+        }
+        let _ = collab_push(&state, &account, &playlist).await;
+    });
+}
+
+async fn collab_push(state: &AppState, account: &str, playlist: &str) -> AppResult<()> {
+    let Some(raw) = state.db.device_get(&collab_setting(playlist)).ok().flatten() else { return Ok(()) };
+    let Ok(server_id) = raw.parse::<u64>() else { return Ok(()) };
+    if let Some(detail) = crate::library::playlist_detail(&state.db, account, playlist).ok() {
+        let tracks: Vec<Value> = detail
+            .items
+            .iter()
+            .filter(|i| i.track.source != crate::sources::LOCAL)
+            .take(COLLAB_MAX_TRACKS)
+            .map(|i| collab_track_json(&i.track))
+            .collect();
+        call_as(state, account, Method::PUT, &format!("/v1/playlists/collab/{server_id}"), Some(json!({ "title": detail.playlist.name, "tracks": tracks }))).await?;
+    }
+    Ok(())
 }
 
 // ---- sync ------------------------------------------------------------------------------------

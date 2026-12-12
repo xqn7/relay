@@ -242,4 +242,9 @@ pub fn before_exit(state: &AppState) {
     // The run ends as it should, so the next start has nothing to report.
     let _ = state.db.device_delete(crate::STARTED_KEY);
     state.media.clear();
+    // A room held at quit would keep its name on friends' screens: let go of it, and
+    // tell the friends list so.
+    if state.online.room.lock().unwrap_or_else(|p| p.into_inner()).take().is_some() {
+        crate::online::report_room_goodbye(state);
+    }
 }

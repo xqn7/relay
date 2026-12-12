@@ -5,6 +5,7 @@ import { dialogs } from "./stores/dialogs.svelte";
 import { fail, library } from "./stores/library.svelte";
 import { menu, type MenuItem } from "./stores/menu.svelte";
 import { offline } from "./stores/offline.svelte";
+import { online } from "./stores/online.svelte";
 import { player } from "./stores/player.svelte";
 import { playlistPin } from "./pins";
 import { speedDial } from "./stores/speedDial.svelte";
@@ -58,7 +59,22 @@ export function playlistMenuItems(p: PlaylistSummary): MenuItem[] {
       action: () => offline.setPlaylistSaved(p.id, !offline.savedPlaylists.has(p.id)),
     },
     { label: t("playlist.mergeWith"), icon: "merge", action: () => dialogs.open({ kind: "merge", playlistId: p.id }) },
-    { label: t("playlist.moveToFolder"), icon: "folder", submenu: true, action: () => menu.replace(folderTargets(p)) },
+    {
+      label: t("playlist.moveToFolder"),
+      icon: "folder",
+      submenu: true,
+      action: () => menu.replace(folderTargets(p)),
+    },
+    {
+      label: t("share.sendFriend"),
+      icon: "users",
+      submenu: true,
+      disabled: p.count === 0,
+      action: () => {
+        // The list is asked for once, so a friend added a second ago is on it too.
+        void online.refreshFriends().then(() => menu.replace(collabTargets(p.id)));
+      },
+    },
   ];
   if (p.originUrl) {
     items.push({ label: t("playlist.reimport"), icon: "refresh", action: () => dialogs.open({ kind: "import", url: p.originUrl! }) });
@@ -90,6 +106,24 @@ export function playlistMenuItems(p: PlaylistSummary): MenuItem[] {
 
 export function openPlaylistMenu(e: MouseEvent, p: PlaylistSummary): void {
   menu.show(e, playlistMenuItems(p));
+}
+
+/** "Send to friend" for a playlist: they get a copy we build together from then on. */
+function collabTargets(playlistId: string): MenuItem[] {
+  const friends = online.friends?.friends ?? [];
+  if (!friends.length) {
+    return [{ label: t("share.noFriends"), icon: "user", action: () => ui.open({ name: "friends" }) }];
+  }
+  return friends.slice(0, 12).map((f) => ({
+    label: f.username,
+    icon: "user" as const,
+    action: () => {
+      api
+        .onlineCollabShare(playlistId, f.username)
+        .then(() => ui.toast(t("playlists.sent", { name: f.username }), "check"))
+        .catch(() => ui.toast(t("error.generic"), "alert"));
+    },
+  }));
 }
 
 export function folderMenuItems(id: string): MenuItem[] {

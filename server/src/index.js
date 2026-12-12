@@ -197,6 +197,10 @@ async function route(request, env) {
   if (m === "DELETE" && path === "/v1/shares") return clearShares(env, user);
   if (m === "GET" && path === "/v1/taste") return tasteTop(env, user.id);
   if (m === "GET" && /^\/v1\/taste\/[^/]+$/.test(path)) return tasteFriend(env, user, path.split("/")[3]);
+  if (m === "POST" && path === "/v1/playlists/collab") return collabShare(request, env, user);
+  if (m === "GET" && path === "/v1/playlists/collab") return collabList(env, user);
+  if (m === "PUT" && /^\/v1\/playlists\/collab\/\d+$/.test(path)) return collabUpdate(request, env, user, path.split("/")[4]);
+  if (m === "DELETE" && /^\/v1\/playlists\/collab\/\d+$/.test(path)) return collabRemove(env, user, path.split("/")[4]);
   if (m === "POST" && path === "/v1/events/ticket") return eventsTicket(env, user);
   if (m === "POST" && path === "/v1/rooms") return createRoom(env, user);
   if (m === "POST" && /^\/v1\/rooms\/[A-Z0-9]{6}\/ticket$/.test(path)) return roomTicket(env, user, path.split("/")[3]);
@@ -520,6 +524,102 @@ async function shareTrack(request, env, user) {
     .run();
   await notify(env, other.id, { type: "share" });
   return json({ id: r.meta.last_row_id });
+}
+
+// ---- playlists built together ----------------------------------------------------------------
+
+const COLLAB_MAX_TRACKS = 500;
+
+/** The songs of a shared playlist, cleaned to what can travel (no local files). */
+function collabTracks(raw) {
+  if (!Array.isArray(raw)) return null;
+  return raw
+    .slice(0, COLLAB_MAX_TRACKS)
+    .map((t) => ({
+      source: typeof t?.source === "string" && /^[a-z]{2,12}$/.test(t.source) && t.source !== "local" ? t.source : null,
+      sourceId: typeof t?.sourceId === "string" ? t.sourceId.slice(0, 120) : null,
+      title: typeof t?.title === "string" ? t.title.slice(0, 300) : "",
+      artist: typeof t?.artist === "string" ? t.artist.slice(0, 300) : "",
+      cover: typeof t?.cover === "string" && /^https:\/\//.test(t.cover) ? t.cover.slice(0, 800) : null,
+      durationMs: Number.isFinite(t?.durationMs) ? Math.max(0, Math.floor(t.durationMs)) : null,
+    }))
+    .filter((t) => t.source && t.sourceId && t.title);
+}
+
+async function collabFriendRow(env, user, other) {
+  const [a, c] = pair(user.id, other.id);
+  const areFriends = await env.DB.prepare("SELECT 1 FROM friends WHERE a=? AND b=? AND accepted=1").bind(a, c).first();
+  if (!areFriends) fail("no_friend", 404);
+}
+
+async function collabRow(env, user, rawId) {
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0) fail("not_found", 404);
+  const row = await env.DB.prepare("SELECT id, owner, collaborator, title, tracks FROM collab_playlists WHERE id=?").bind(id).first();
+  if (!row || (row.owner !== user.id && row.collaborator !== user.id)) fail("not_found", 404);
+  return row;
+}
+
+/** Opens a shared playlist with a friend: both build it from now on. */
+async function collabShare(request, env, user) {
+  const b = await body(request);
+  const other = await userByName(env, b.username);
+  if (other.id === user.id) fail("self");
+  await collabFriendRow(env, user, other);
+  const title = text(b.title, 300);
+  const tracks = collabTracks(b.tracks);
+  if (!title || !tracks || tracks.length === 0) fail("bad_request");
+  const r = await env.DB
+    .prepare("INSERT INTO collab_playlists(owner,collaborator,title,tracks,updated_at) VALUES(?,?,?,?,?)")
+    .bind(user.id, other.id, title, JSON.stringify(tracks), Date.now())
+    .run();
+  await notify(env, other.id, { type: "playlists" });
+  return json({ id: r.meta.last_row_id });
+}
+
+/** Every playlist this account builds with someone. */
+async function collabList(env, user) {
+  const rows = await env.DB
+    .prepare("SELECT id, owner, collaborator, title, tracks, updated_at FROM collab_playlists WHERE owner=?1 OR collaborator=?1 ORDER BY updated_at DESC")
+    .bind(user.id)
+    .all();
+  const playlists = [];
+  for (const r of rows.results) {
+    const otherId = r.owner === user.id ? r.collaborator : r.owner;
+    const other = await env.DB.prepare("SELECT display FROM users WHERE id=?").bind(otherId).first();
+    let tracks = [];
+    try {
+      tracks = JSON.parse(r.tracks);
+    } catch {
+      // A broken row shows as an empty playlist rather than failing the whole list.
+    }
+    playlists.push({ id: r.id, mine: r.owner === user.id, title: r.title, tracks, other: other?.display ?? "?", updatedAt: r.updated_at });
+  }
+  return json({ playlists });
+}
+
+/** Either side may put the songs; the other side hears about it. */
+async function collabUpdate(request, env, user, rawId) {
+  const row = await collabRow(env, user, rawId);
+  const b = await body(request);
+  const tracks = collabTracks(b.tracks);
+  const title = text(b.title, 300);
+  if (!tracks) fail("bad_request");
+  const updated = Date.now();
+  await env.DB
+    .prepare("UPDATE collab_playlists SET tracks=?1, title=?2, updated_at=?3 WHERE id=?4")
+    .bind(JSON.stringify(tracks), title ?? row.title, updated, row.id)
+    .run();
+  await notify(env, row.owner === user.id ? row.collaborator : row.owner, { type: "playlists" });
+  return json({ updatedAt: updated });
+}
+
+/** Either side may end the sharing; the other hears about it too. */
+async function collabRemove(env, user, rawId) {
+  const row = await collabRow(env, user, rawId);
+  await env.DB.prepare("DELETE FROM collab_playlists WHERE id=?").bind(row.id).run();
+  await notify(env, row.owner === user.id ? row.collaborator : row.owner, { type: "playlists" });
+  return json({ ok: true });
 }
 
 /** The songs friends sent this account, newest first. */

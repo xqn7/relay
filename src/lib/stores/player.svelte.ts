@@ -18,6 +18,8 @@ import { youtube } from "./youtube.svelte";
 
 const SAVE_DELAY_MS = 800;
 const POSITION_SAVE_MS = 15_000;
+/** From this length a song remembers where it got to: podcasts, sets and mixes are long. */
+const LONG_TRACK_MS = 30 * 60 * 1000;
 const MEDIA_SYNC_MS = 5_000;
 const RESTART_THRESHOLD_MS = 3_000;
 const SOURCE_TOAST_COOLDOWN_MS = 60_000;
@@ -437,6 +439,16 @@ class Player {
     if (startMs === 0 && trim) startMs = trim.startMs;
     this.positionMs = startMs;
     this.durationMs = item.track.durationMs ?? 0;
+    // A long song (a podcast, a set, a mix) can offer to carry on where it stopped.
+    if (startMs === 0 && (item.track.durationMs ?? 0) > LONG_TRACK_MS) {
+      const at = Number(localStorage.getItem(`relay.resume.${item.track.id}`) ?? 0);
+      if (at > 60_000 && at < (item.track.durationMs ?? 0) - 60_000) {
+        ui.toast(t("player.continueAt", { time: formatTime(at) }), "info", {
+          label: t("player.continue"),
+          run: () => this.current?.uid === item.uid && this.seek(at),
+        });
+      }
+    }
     api.mediaTrack(mediaInfo(item.track)).catch(() => {});
     this.onPlaybackChange?.("track");
     this.warmCover(item.track);
@@ -607,6 +619,15 @@ class Player {
     if (this.playing && now - this.lastPositionSave > POSITION_SAVE_MS) {
       this.lastPositionSave = now;
       this.saveNow().catch(() => {});
+      // Long songs remember where they got to, so they can offer to carry on later.
+      const cur = this.current;
+      if (cur && (cur.track.durationMs ?? 0) > LONG_TRACK_MS && this.positionMs > 0) {
+        try {
+          localStorage.setItem(`relay.resume.${cur.track.id}`, String(Math.floor(this.positionMs)));
+        } catch {
+          // Storage may be out of reach; the song still plays.
+        }
+      }
     }
     if (this.playing && now - this.lastMediaSync > MEDIA_SYNC_MS) this.syncMedia();
   }
@@ -640,6 +661,14 @@ class Player {
     }
     if (i == null) {
       this.playing = false;
+      // The song played through: its long-song carry-on point is gone.
+      if (this.current) {
+        try {
+          localStorage.removeItem(`relay.resume.${this.current.track.id}`);
+        } catch {
+          // Storage may be out of reach; the song still played.
+        }
+      }
       // Play again starts the song over, at its trimmed start.
       const trim = this.current && trimOf(this.current.track);
       if (trim) {
