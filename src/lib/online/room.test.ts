@@ -29,7 +29,11 @@ class FakeSocket {
   onmessage: ((event: { data: string }) => void) | null = null;
   constructor(public url: string) {
     FakeSocket.last = this;
-    queueMicrotask(() => this.onopen?.());
+    queueMicrotask(() => this.opens());
+  }
+  /** The moment the connection comes up; refused sockets never open. */
+  opens(): void {
+    this.onopen?.();
   }
   send(data: string): void {
     this.sent.push(data);
@@ -42,6 +46,7 @@ class FakeSocket {
 
 /** A socket the room refuses: it closes without ever saying hello. */
 class RefusedSocket extends FakeSocket {
+  opens(): void {}
   constructor(url: string) {
     super(url);
     queueMicrotask(() => this.onclose?.());

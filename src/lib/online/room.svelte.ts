@@ -219,7 +219,7 @@ export class RoomClient {
     if (this.rejoinTimer) return;
     const wait = this.rejoinMs;
     this.rejoinMs = Math.min(wait * 2, 30_000);
-    this.rejoinTimer = window.setTimeout(() => {
+    this.rejoinTimer = setTimeout(() => {
       this.rejoinTimer = 0;
       if (this.code === code && !this.connected) void this.join(code).catch(() => {});
     }, wait);
