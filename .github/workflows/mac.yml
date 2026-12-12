@@ -15,6 +15,9 @@ env:
   # Relay Online's live address, baked into the build (the same value release.ps1 uses).
   RELAY_ONLINE_URL: https://relay.desires-c82.workers.dev
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
