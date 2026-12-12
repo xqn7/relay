@@ -193,7 +193,8 @@ fn free_space(dir: &Path) -> Option<u64> {
 #[cfg(not(windows))]
 fn free_space(dir: &Path) -> Option<u64> {
     let out = std::process::Command::new("df").arg("-k").arg(dir).output().ok()?;
-    let line = String::from_utf8_lossy(&out.stdout).lines().nth(1)?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().nth(1)?;
     // df -k: filesystem, blocks, used, available, ... in 1K blocks.
     let available_kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
     Some(available_kb * 1024)
