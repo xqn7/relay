@@ -10,6 +10,7 @@
   import { dnd, dropTarget, type Payload } from "../lib/stores/dnd.svelte";
   import { library } from "../lib/stores/library.svelte";
   import { menu } from "../lib/stores/menu.svelte";
+  import { online } from "../lib/stores/online.svelte";
   import { session } from "../lib/stores/session.svelte";
   import { ui } from "../lib/stores/ui.svelte";
   import { folderDrop, folderPress, playlistDrop, playlistPress } from "../pages/libraryDrag";
@@ -170,6 +171,9 @@
     </button>
     <button class="friends" class:active={isRoute("friends")} aria-label={t("nav.friends")} title={t("nav.friends")} onclick={() => ui.open({ name: "friends" })}>
       <Icon name="users" size={20} />
+      {#if (online.sharesUnseen ?? 0) + (online.friends?.incoming.length ?? 0) > 0}
+        <span class="badge">{(online.sharesUnseen ?? 0) + (online.friends?.incoming.length ?? 0) > 9 ? "9+" : (online.sharesUnseen ?? 0) + (online.friends?.incoming.length ?? 0)}</span>
+      {/if}
     </button>
   {/if}
   <button class="settings" class:active={ui.settingsOpen} aria-label={t("nav.settings")} title={t("nav.settings")} onclick={() => (ui.settingsOpen = true)}>
@@ -330,6 +334,25 @@
   }
   .me + .friends {
     margin-top: var(--s1);
+  }
+  .friends {
+    position: relative;
+  }
+  .friends .badge {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--on-accent, #fff);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
+    pointer-events: none;
   }
   .friends + .settings {
     margin-top: var(--s1);

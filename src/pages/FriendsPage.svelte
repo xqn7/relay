@@ -121,10 +121,16 @@
   }
 
   async function joinRoom() {
+    const code = roomCode.trim().toUpperCase();
+    if (online.room.code === code) {
+      roomCode = "";
+      ui.toast(t("online.alreadyInRoom", { code }), "info");
+      return;
+    }
     roomError = "";
     roomBusy = true;
     try {
-      await online.joinRoom(roomCode.trim().toUpperCase());
+      await online.joinRoom(code);
       roomCode = "";
     } catch (e) {
       roomError = accountErrorText(e);
@@ -146,6 +152,10 @@
 
   /** Joins the room a friend is in, right from their row. */
   async function joinTheirRoom(code: string) {
+    if (online.room.code === code) {
+      ui.toast(t("online.alreadyInRoom", { code }), "info");
+      return;
+    }
     try {
       await online.joinRoom(code);
       ui.toast(t("online.inRoom", { code }), "check");
@@ -179,6 +189,24 @@
     }, 8000);
     return () => window.clearInterval(timer);
   });
+
+  // The page is open: what's shared here isn't new any more, and the sidebar badge goes.
+  $effect(() => {
+    if (online.sharesUnseen > 0) online.markSharesSeen();
+  });
+
+  /** Gets back into the last room (after a restart or a crash). */
+  async function rejoinRoom() {
+    roomError = "";
+    roomBusy = true;
+    try {
+      await online.rejoinRoom();
+    } catch (e) {
+      ui.toast(accountErrorText(e), "alert");
+    } finally {
+      roomBusy = false;
+    }
+  }
 </script>
 
 <div class="friends-page">
@@ -303,16 +331,17 @@
             <Button variant="ghost" onclick={() => online.leaveRoom()}>{t("online.leaveRoom")}</Button>
           </div>
         </SettingRow>
-        {#if online.room.members.filter((m) => m !== username).length}
+        {#if online.room.members.length}
           <ul class="requests">
-            {#each online.room.members.filter((m) => m !== username) as member (member)}
+            {#each online.room.members as member (member)}
               <li>
                 <span class="name">
                   {member}
+                  {#if member === username}<span class="host-tag">{t("online.you")}</span>{/if}
                   {#if online.room.host === member}<span class="host-tag">{t("online.roomHost")}</span>{/if}
                 </span>
                 <span class="buttons">
-                  {#if online.room.host === username}
+                  {#if online.room.host === username && member !== username}
                     <Button variant="ghost" onclick={() => kickMember(member)}>{t("online.roomKick")}</Button>
                   {/if}
                 </span>
@@ -324,6 +353,11 @@
       {:else}
         <div class="form">
           <p class="desc">{t("online.roomDesc")}</p>
+          {#if online.lastRoom && !roomBusy}
+            <p class="desc">
+              <button class="link" onclick={rejoinRoom}>{t("online.rejoin", { code: online.lastRoom })}</button>
+            </p>
+          {/if}
           <div class="add">
             <Field label={t("online.roomCode")} bind:value={roomCode} placeholder="ABC123" error={roomError} />
             <Button variant="secondary" busy={roomBusy} disabled={roomCode.trim().length < 6 || !username} onclick={joinRoom}>

@@ -406,6 +406,8 @@ async function friends(env, user) {
             cover: r.cover,
             link: r.link,
             now: !!r.playing && now < r.started_at + r.duration_ms + NOW_GRACE_MS,
+            startedAt: r.started_at,
+            durationMs: r.duration_ms,
             updatedAt: r.updated_at,
             room: r.room,
             source: r.source,

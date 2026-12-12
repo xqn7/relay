@@ -71,6 +71,12 @@ class Player {
   onVolumeChange: (() => void) | null = null;
   /** Called when the song, the play state or the position changed (a room follows it). */
   onPlaybackChange: ((reason: "track" | "state" | "seek") => void) | null = null;
+  /** Set by Relay Online: false while someone else leads the listening — a guest in a
+   *  room doesn't run on by itself (autoplay, radio, skipping a broken song). */
+  autoGate: (() => boolean) | null = null;
+  /** Set by Relay Online: true while the room decides how the song plays (no trim, no
+   *  auto-jumps — those would fight the other members' positions). */
+  roomActive: (() => boolean) | null = null;
 
   readonly engine: AudioEngine;
   /** A clip preview stops here. */
@@ -127,6 +133,11 @@ class Player {
    * `positionMs` only updates a few times a second. */
   livePositionMs(): number {
     return this.loadedUid && this.loadedUid === this.current?.uid ? this.engine.positionMs : this.positionMs;
+  }
+
+  /** Whether the current song's audio is really loaded and ready to speak for itself. */
+  get isLoaded(): boolean {
+    return !!this.current && this.loadedUid === this.current.uid;
   }
 
   /** Wires backend events. Called once after sign-in. */
@@ -212,6 +223,13 @@ class Player {
   playTrackAt(track: Track, positionMs: number, autoplay: boolean): void {
     this.setQueue(Q.playNow(this.queue, [track], 0));
     this.loadCurrent(autoplay, Math.max(0, positionMs));
+  }
+
+  /** Puts back what was playing before the room took the queue over. */
+  restoreSavedQueue(saved: Q.QueueState, positionMs: number): void {
+    this.setQueue(saved);
+    if (!this.current) return;
+    this.loadCurrent(false, Math.max(0, positionMs));
   }
 
   /** Plays the song, then keeps the queue filled with similar songs (radio mode). */
@@ -414,7 +432,8 @@ class Player {
     this.via = null;
     this.beginCount(item);
     this.resetSongTools();
-    const trim = trimOf(item.track);
+    // In a room the plain song plays, exactly as the others hear it.
+    const trim = this.roomActive?.() ? null : trimOf(item.track);
     if (startMs === 0 && trim) startMs = trim.startMs;
     this.positionMs = startMs;
     this.durationMs = item.track.durationMs ?? 0;
@@ -478,6 +497,9 @@ class Player {
       } else ui.toast(t("offline.nothingLeft"), "alert");
       return;
     }
+    // While following a room, a song that won't play waits for the room instead of
+    // skipping on its own (the skip would drag the whole room along).
+    if (this.autoGate && !this.autoGate()) return;
     // Network trouble explains itself; anything else gets its name, meaning, fix and report.
     const context = `${item.track.title} · ${artistLine(item.track)}`;
     const details = code === "offline" || code === "network" ? undefined : { label: t("err.details"), run: () => dialogs.open({ kind: "error", error: explain(e), context }) };
@@ -543,6 +565,7 @@ class Player {
 
   /** The queue ran out: radio refills itself, otherwise autoplay adds similar songs if on. */
   private async extendQueue(): Promise<boolean> {
+    if (this.autoGate && !this.autoGate()) return false;
     if (!offline.online) return false;
     if (this.queue.radio) return this.refillRadio();
     return settings.values.autoplay && this.queue.repeat === "off" && this.extendWithAutoplay();
@@ -740,8 +763,11 @@ class Player {
 
   private updateJumps(): void {
     const jumps: Jump[] = [];
-    if (this.looping && this.markers) jumps.push({ fromS: this.markers.bMs / 1000, toS: this.markers.aMs / 1000 });
-    if (settings.values.sponsorBlock) for (const [a, b] of this.skipSections) jumps.push({ fromS: a, toS: b });
+    // In a room the song plays whole: auto-jumps here would fight the others' positions.
+    if (!this.roomActive?.()) {
+      if (this.looping && this.markers) jumps.push({ fromS: this.markers.bMs / 1000, toS: this.markers.aMs / 1000 });
+      if (settings.values.sponsorBlock) for (const [a, b] of this.skipSections) jumps.push({ fromS: a, toS: b });
+    }
     this.engine.setJumps(jumps);
   }
 
@@ -754,10 +780,11 @@ class Player {
       if (this.current?.uid !== item.uid || found.length === 0) return;
       this.skipSections = found;
       this.updateJumps();
-      // An intro right at the start is skipped straight away.
+      // An intro right at the start is skipped straight away — but not in a room, where
+      // the song plays whole and a jump here would fight the others' positions.
       const first = found[0];
       const pos = this.engine.positionMs / 1000;
-      if (first[0] < 1 && pos < first[1] && pos < 3) this.seek(first[1] * 1000);
+      if (!this.roomActive?.() && first[0] < 1 && pos < first[1] && pos < 3) this.seek(first[1] * 1000);
     } catch {
       // Without SponsorBlock the song simply plays in full.
     }

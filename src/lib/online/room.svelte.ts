@@ -123,6 +123,9 @@ export class RoomClient {
   private echoUntil = 0;
   /** Whether this connection starts the room's song (the one who opened it). */
   private seeds = false;
+  private rejoinTimer = 0;
+  /** The next wait before finding the room again after the line dropped. */
+  private rejoinMs = 1000;
 
   /** Opens a new room and joins it as the one who runs it. */
   async create(): Promise<string> {
@@ -133,41 +136,66 @@ export class RoomClient {
     return code;
   }
 
-  /** Joins a room by its code. */
-  async join(code: string, host = false): Promise<void> {
+  /** Joins a room by its code. Resolves once the room greets us; rejects when it
+   *  won't have us (kicked, full, or the line to it is down), leaving no trace. */
+  join(code: string, host = false): Promise<void> {
     this.leave(false);
     const revision = this.connectionRevision;
-    const url = await api.onlineRoomSocket(code);
-    if (revision !== this.connectionRevision) return;
     this.code = code;
     this.seeds = host;
-    const socket = new WebSocket(url);
-    this.socket = socket;
-    socket.onopen = () => {
-      if (this.socket !== socket) return;
-      this.connected = true;
-      // The one who opened the room sets the song: a guest follows what the room plays.
-      if (this.seeds) {
-        this.seeds = false;
-        this.sendState?.();
-      }
-    };
-    socket.onclose = () => {
-      if (this.socket === socket) this.connected = false;
-    };
-    socket.onerror = () => {
-      if (this.socket === socket) this.connected = false;
-    };
-    socket.onmessage = (event) => {
-      if (this.socket === socket) this.receive(String(event.data));
-    };
-    // So friends see which room this account is in.
-    api.onlineRoomSet(code).catch(() => {});
+    return new Promise((resolve, reject) => {
+      void api.onlineRoomSocket(code).then(
+        (url) => {
+          if (revision !== this.connectionRevision) return resolve();
+          const socket = new WebSocket(url);
+          this.socket = socket;
+          let opened = false;
+          socket.onopen = () => {
+            if (this.socket !== socket) return;
+            opened = true;
+            this.connected = true;
+            this.rejoinMs = 1000;
+            // So friends see which room this account is in.
+            api.onlineRoomSet(code).catch(() => {});
+            // The one who opened the room sets the song: a guest follows what the room plays.
+            if (this.seeds) {
+              this.seeds = false;
+              this.sendState?.();
+            }
+            resolve();
+          };
+          socket.onclose = () => {
+            if (this.socket !== socket) return;
+            this.socket = null;
+            this.connected = false;
+            if (!opened) {
+              // The room refused us: gone before we were ever in it.
+              this.forget();
+              reject(new Error("room refused the join"));
+              return;
+            }
+            // The line dropped mid-listening: find the room again on our own.
+            if (revision === this.connectionRevision) this.scheduleRejoin(code);
+          };
+          socket.onmessage = (event) => {
+            if (this.socket === socket) this.receive(String(event.data));
+          };
+        },
+        (e) => {
+          this.forget();
+          reject(e instanceof Error ? e : new Error(String(e)));
+        },
+      );
+    });
   }
 
   /** Leaves the room. */
   leave(tellServer = true): void {
     this.connectionRevision += 1;
+    if (this.rejoinTimer) {
+      clearTimeout(this.rejoinTimer);
+      this.rejoinTimer = 0;
+    }
     this.socket?.close();
     this.socket = null;
     this.code = null;
@@ -175,6 +203,26 @@ export class RoomClient {
     this.host = null;
     this.connected = false;
     if (tellServer) api.onlineRoomSet(null).catch(() => {});
+  }
+
+  /** Erases the room as if it was never joined (a refused join). */
+  private forget(): void {
+    this.code = null;
+    this.members = [];
+    this.host = null;
+    this.connected = false;
+    api.onlineRoomSet(null).catch(() => {});
+  }
+
+  /** Tries the same room again, easing off each time the line stays bad. */
+  private scheduleRejoin(code: string): void {
+    if (this.rejoinTimer) return;
+    const wait = this.rejoinMs;
+    this.rejoinMs = Math.min(wait * 2, 30_000);
+    this.rejoinTimer = window.setTimeout(() => {
+      this.rejoinTimer = 0;
+      if (this.code === code && !this.connected) void this.join(code).catch(() => {});
+    }, wait);
   }
 
   /** Sends the current song to the room. Nothing goes out while an applied state is

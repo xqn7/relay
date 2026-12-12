@@ -17,10 +17,18 @@ export class Room {
     const existing = this.ctx.getWebSockets();
     const kicked = (await this.ctx.storage.get("kicked")) || [];
     if (kicked.includes(user)) return new Response("removed from this room", { status: 403 });
-    if (new Set(existing.map((socket) => socket.deserializeAttachment()?.user).filter(Boolean)).has(user)) {
-      return new Response("already in room", { status: 409 });
-    }
-    if (existing.length >= MAX_MEMBERS) return new Response("room is full", { status: 409 });
+    // A fresh connection from someone already here (the app restarted, the line came
+    // back): the old socket is stale, so it steps aside for the new one.
+    const others = existing.filter((socket) => {
+      if (socket.deserializeAttachment()?.user !== user) return true;
+      try {
+        socket.close(4000, "rejoined");
+      } catch {
+        // Already gone.
+      }
+      return false;
+    });
+    if (others.length >= MAX_MEMBERS) return new Response("room is full", { status: 409 });
     // Whoever opened the room runs it: only they can remove people from it.
     let host = await this.ctx.storage.get("host");
     if (!host) {

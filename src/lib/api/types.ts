@@ -390,6 +390,10 @@ export interface OnlineActivity {
   link: string | null;
   /** True while the song is still playing. */
   now: boolean;
+  /** When the song started, by the friend's clock (their machine's time). */
+  startedAt: number;
+  /** The song's full length. */
+  durationMs: number;
   updatedAt: number;
   /** The room the friend is in, when there is one. */
   room: string | null;

@@ -5,7 +5,7 @@
   import Button from "../lib/components/Button.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import Icon from "../lib/components/Icon.svelte";
-  import { api } from "../lib/api";
+  import { api, isAppError } from "../lib/api";
   import { t } from "../lib/i18n/index.svelte";
   import { online } from "../lib/stores/online.svelte";
   import { ui } from "../lib/stores/ui.svelte";
@@ -42,9 +42,16 @@
     };
   });
 
-  function removeFriend() {
+  async function removeFriend() {
+    try {
+      await api.onlineFriend("remove", username);
+    } catch (e) {
+      const code = isAppError(e) ? e.code : "";
+      ui.toast(code === "no_friend" ? t("online.notFriends") : t("error.generic"), "alert");
+      return;
+    }
     ui.open({ name: "friends" });
-    online.refreshFriends();
+    await online.refreshFriends();
   }
 </script>
 
@@ -75,6 +82,11 @@
         </p>
         <p class="title">{activity.title || t("friend.nothingPlaying")}</p>
         {#if activity.artist}<p class="artist">{activity.artist}</p>{/if}
+        {#if activity.source && activity.sourceId && activity.title}
+          <Button variant="secondary" onclick={() => online.playFriendSong(friend!)}>
+            <Icon name="play" size={14} />{t("online.playTheirSong")}
+          </Button>
+        {/if}
       </div>
     </div>
   {:else}

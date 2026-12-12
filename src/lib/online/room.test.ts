@@ -16,7 +16,7 @@ vi.mock("../api", () => ({
 
 import { parseRoomMessage, RoomClient, type RoomState } from "./room.svelte";
 
-/** A WebSocket that only remembers what was sent to it. */
+/** A WebSocket that only remembers what was sent to it, and opens right away. */
 class FakeSocket {
   static OPEN = 1;
   /** The socket the client opened last. */
@@ -29,6 +29,7 @@ class FakeSocket {
   onmessage: ((event: { data: string }) => void) | null = null;
   constructor(public url: string) {
     FakeSocket.last = this;
+    queueMicrotask(() => this.onopen?.());
   }
   send(data: string): void {
     this.sent.push(data);
@@ -36,6 +37,14 @@ class FakeSocket {
   close(): void {
     this.readyState = 3;
     this.onclose?.();
+  }
+}
+
+/** A socket the room refuses: it closes without ever saying hello. */
+class RefusedSocket extends FakeSocket {
+  constructor(url: string) {
+    super(url);
+    queueMicrotask(() => this.onclose?.());
   }
 }
 
@@ -99,6 +108,47 @@ describe("the room client", () => {
     expect(FakeSocket.last).toBe(currentSocket);
   });
 
+  it("leaves no trace when the room refuses the join", async () => {
+    (globalThis as unknown as { WebSocket: unknown }).WebSocket = RefusedSocket;
+    const client = new RoomClient();
+    await expect(client.join("ABC123")).rejects.toThrow();
+    expect(client.code).toBeNull();
+    expect(client.connected).toBe(false);
+    expect(roomSet).toHaveBeenLastCalledWith(null);
+  });
+
+  it("finds the room again on its own after the line drops", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new RoomClient();
+      await client.join("ABC123");
+      const first = FakeSocket.last!;
+      first.close();
+      expect(client.connected).toBe(false);
+      expect(client.code).toBe("ABC123");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(FakeSocket.last).not.toBe(first);
+      expect(client.connected).toBe(true);
+      expect(roomSocket).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops looking for the room once it is left", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new RoomClient();
+      await client.join("ABC123");
+      FakeSocket.last!.close();
+      client.leave();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(roomSocket).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends the song, and not the answer to the room", async () => {
     const client = new RoomClient();
     await client.join("ABC123");
@@ -140,9 +190,7 @@ describe("the room client", () => {
     const seed = vi.fn();
     client.sendState = seed;
     await client.create();
-    // The socket opens a moment later.
-    expect(seed).not.toHaveBeenCalled();
-    FakeSocket.last!.onopen?.();
+    // The socket opens by the time the join resolves; the opener sets the song.
     expect(seed).toHaveBeenCalledTimes(1);
   });
 
@@ -151,7 +199,6 @@ describe("the room client", () => {
     const seed = vi.fn();
     client.sendState = seed;
     await client.join("ABC123");
-    FakeSocket.last!.onopen?.();
     FakeSocket.last!.onmessage?.({ data: JSON.stringify({ type: "welcome", state, members: ["host"] }) });
     expect(seed).not.toHaveBeenCalled();
   });
