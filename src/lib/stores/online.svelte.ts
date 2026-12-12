@@ -7,6 +7,7 @@ import { t } from "../i18n/index.svelte";
 import type { QueueState } from "../player/queue";
 import { RoomClient, type RoomState } from "../online/room.svelte";
 import { player } from "./player.svelte";
+import { library } from "./library.svelte";
 import { ui } from "./ui.svelte";
 
 class OnlineStore {
@@ -153,7 +154,8 @@ class OnlineStore {
     // Where they are: the song's start, plus what passed since it started. The two
     // machines' clocks differ a little; a snap to their exact moment isn't possible here,
     // so anything past the song's end starts it from the top.
-    const elapsed = Math.max(0, Date.now() - a.startedAt);
+    const started = Number.isFinite(a.startedAt) ? a.startedAt : Date.now();
+    const elapsed = Math.max(0, Date.now() - started);
     const at = a.durationMs > 0 ? Math.min(elapsed, Math.max(0, a.durationMs - 2000)) : elapsed;
     player.playTrackAt(track, at, a.now);
   }
@@ -199,14 +201,17 @@ class OnlineStore {
       this.collabs = null;
       return;
     }
+    const first = this.collabs === null;
     const before = new Set((this.collabs ?? []).map((c) => c.id));
     const next = await api.onlineCollabSync().catch(() => null);
     if (!next) return;
     this.collabs = next;
-    const fresh = next.find((c) => !before.has(c.id));
-    if (fresh && before.size + next.length > 0) {
-      ui.toast(t("playlists.added", { title: fresh.title, name: fresh.other }), "check");
+    if (!first) {
+      const fresh = next.find((c) => !before.has(c.id));
+      if (fresh) ui.toast(t("playlists.added", { title: fresh.title, name: fresh.other }), "check");
     }
+    // The sync made new playlists and changed copies behind the library's back.
+    await library.refresh();
   }
 
   /** Ends one shared playlist: the other side hears about it too. */

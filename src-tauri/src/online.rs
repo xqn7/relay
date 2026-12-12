@@ -37,6 +37,9 @@ pub struct Online {
     activity_seq: AtomicU64,
     sync_seq: AtomicU64,
     collab_seq: AtomicU64,
+    /// When a shared-playlist push was last asked for (it goes out after a settle):
+    /// a read waits for it, so a concurrent edit isn't eaten by an older picture.
+    collab_push_at: std::sync::atomic::AtomicI64,
     /// The listen-together room this account is in, shown to friends so they can join.
     pub room: Mutex<Option<String>>,
 }
@@ -796,6 +799,15 @@ pub async fn collab_share(state: &AppState, account: &str, playlist: &str, usern
 
 /// Reads every playlist this account builds with someone and makes the local copies match.
 pub async fn collab_sync(state: &AppState, account: &str) -> AppResult<Value> {
+    // A push asked for in the last seconds is still on its way: let it finish first, so
+    // this read carries the newest songs instead of the ones before them.
+    for _ in 0..8 {
+        let since = crate::util::now_secs().saturating_sub(state.online.collab_push_at.load(Ordering::SeqCst));
+        if since >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
     let r = call_as(state, account, Method::GET, "/v1/playlists/collab", None).await?;
     let mut out: Vec<Value> = Vec::new();
     for row in r["playlists"].as_array().cloned().unwrap_or_default() {
@@ -862,6 +874,7 @@ pub fn collab_maybe_push(state: &Arc<AppState>, account: &str, playlist: &str) {
     if mapped.is_none() {
         return;
     }
+    state.online.collab_push_at.store(crate::util::now_secs(), Ordering::SeqCst);
     let seq = state.online.collab_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let (state, account, playlist) = (state.clone(), account.to_string(), playlist.to_string());
     tauri::async_runtime::spawn(async move {
