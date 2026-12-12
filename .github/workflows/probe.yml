@@ -2,11 +2,15 @@ name: probe
 on:
   workflow_dispatch:
 jobs:
-  say-hi:
-    runs-on: ubuntu-24.04
+  m15:
+    runs-on: macos-15
     steps:
-      - run: echo hello
-  say-hi-mac:
-    runs-on: macos-14
+      - run: echo macos-15 ok
+  mlatest:
+    runs-on: macos-latest
     steps:
-      - run: echo hello mac
+      - run: echo macos-latest ok
+  mintel:
+    runs-on: macos-15-intel
+    steps:
+      - run: echo macos-15-intel ok
