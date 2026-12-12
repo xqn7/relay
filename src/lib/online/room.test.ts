@@ -107,8 +107,10 @@ describe("the room client", () => {
     expect(socket.sent).toHaveLength(1);
     expect(JSON.parse(socket.sent[0])).toMatchObject({ type: "state", positionMs: 42000, playing: true });
 
-    // The room answers with the same state: that must not be sent back.
+    // The room answers with the same state: the app applies it and guards the echo, so
+    // nothing of that goes back out.
     socket.onmessage?.({ data: JSON.stringify({ type: "state", state }) });
+    client.guard(1200);
     client.send(state.track, 43000, true);
     expect(socket.sent).toHaveLength(1);
   });
