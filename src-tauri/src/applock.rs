@@ -123,6 +123,12 @@ pub fn unlock_with_pin(db: &Db, lock: &Lock, account_id: &str, pin: &str) -> App
     Err(AppError::new("wrong_pin", ""))
 }
 
+#[cfg(not(windows))]
+pub fn hello_available() -> bool {
+    false
+}
+
+#[cfg(windows)]
 pub fn hello_available() -> bool {
     UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()).is_ok_and(|a| a == UserConsentVerifierAvailability::Available)
 }

@@ -52,6 +52,26 @@ const PART_RETRIES: u32 = 2;
 /// Windows: run console programs without flashing a console window.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// `creation_flags` only exists on Windows; elsewhere the flag is meaningless.
+trait NoWindow {
+    fn no_window(self) -> Self;
+}
+
+#[cfg(windows)]
+impl NoWindow for &mut tokio::process::Command {
+    fn no_window(self) -> Self {
+        use std::os::windows::process::CommandExt;
+        self.no_window()
+    }
+}
+
+#[cfg(not(windows))]
+impl NoWindow for &mut tokio::process::Command {
+    fn no_window(self) -> Self {
+        self
+    }
+}
+
 /// Where a helper's download stands, for the first-start screen.
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -414,7 +434,7 @@ impl Tools {
         let unpack = self.dir.join("yt-dlp-unpack");
         let _ = tokio::fs::remove_dir_all(&unpack).await;
         tokio::fs::create_dir_all(&unpack).await?;
-        let out = tokio::process::Command::new(tar_exe()).arg("-xf").arg(&zip).arg("-C").arg(&unpack).creation_flags(CREATE_NO_WINDOW).output().await?;
+        let out = tokio::process::Command::new(tar_exe()).arg("-xf").arg(&zip).arg("-C").arg(&unpack).no_window().output().await?;
         let _ = tokio::fs::remove_file(&zip).await;
         if !out.status.success() || !unpack.join(YTDLP_EXE).exists() {
             let _ = tokio::fs::remove_dir_all(&unpack).await;
@@ -525,7 +545,7 @@ impl Tools {
     }
 
     async fn ytdlp_runs(&self) -> bool {
-        let run = tokio::process::Command::new(self.ytdlp_path()).arg("--version").creation_flags(CREATE_NO_WINDOW).kill_on_drop(true).output();
+        let run = tokio::process::Command::new(self.ytdlp_path()).arg("--version").no_window().kill_on_drop(true).output();
         matches!(tokio::time::timeout(HEALTH_TIMEOUT, run).await, Ok(Ok(out)) if out.status.success())
     }
 
@@ -609,7 +629,7 @@ impl Tools {
             .arg("-C")
             .arg(&unpack)
             .arg("*/bin/ffmpeg.exe")
-            .creation_flags(CREATE_NO_WINDOW)
+            .no_window()
             .output()
             .await?;
         let _ = tokio::fs::remove_file(&zip).await;
@@ -628,7 +648,7 @@ impl Tools {
         let out = tokio::process::Command::new(exe)
             .args(["-hide_banner", "-nostdin", "-y"])
             .args(args)
-            .creation_flags(CREATE_NO_WINDOW)
+            .no_window()
             .kill_on_drop(true)
             .output()
             .await?;
@@ -647,7 +667,7 @@ impl Tools {
             .args(["-hide_banner", "-nostdin", "-v", "error", "-i"])
             .arg(input)
             .args(["-vn", "-ac", "1", "-ar", &rate.to_string(), "-f", "s16le", "-"])
-            .creation_flags(CREATE_NO_WINDOW)
+            .no_window()
             .kill_on_drop(true)
             .output()
             .await?;
@@ -663,7 +683,7 @@ impl Tools {
     pub async fn audio_codec(&self, input: &Path) -> AppResult<Option<String>> {
         let exe = self.ffmpeg().await?;
         // Without an output file ffmpeg exits with an error after printing the stream info.
-        let out = tokio::process::Command::new(exe).arg("-hide_banner").arg("-i").arg(input).creation_flags(CREATE_NO_WINDOW).output().await?;
+        let out = tokio::process::Command::new(exe).arg("-hide_banner").arg("-i").arg(input).no_window().output().await?;
         Ok(parse_audio_codec(&String::from_utf8_lossy(&out.stderr)))
     }
 
@@ -710,7 +730,7 @@ impl Tools {
             }
             None => CookieGuard(None),
         };
-        let out = cmd.arg(format!("https://www.youtube.com/watch?v={video_id}")).creation_flags(CREATE_NO_WINDOW).kill_on_drop(true).output().await;
+        let out = cmd.arg(format!("https://www.youtube.com/watch?v={video_id}")).no_window().kill_on_drop(true).output().await;
         drop(cookie_guard);
         let out = out?;
         if !out.status.success() {
