@@ -32,6 +32,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Install the page's dependencies
+        run: npm ci
+
       - name: Build for Apple Silicon
         run: npx tauri build --target aarch64-apple-darwin --bundles app,dmg
 
