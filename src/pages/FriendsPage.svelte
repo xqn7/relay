@@ -170,6 +170,12 @@
     ui.toast(t("online.kicked", { name: member }), "info");
   }
 
+  /** The host hands the room to a member. */
+  function transferHost(member: string) {
+    online.room.transfer(member);
+    ui.toast(t("online.hostGiven", { name: member }), "check");
+  }
+
   // ---- shared with you ----
 
   function playShare(id: number) {
@@ -342,6 +348,7 @@
                 </span>
                 <span class="buttons">
                   {#if online.room.host === username && member !== username}
+                    <Button variant="ghost" onclick={() => transferHost(member)}>{t("online.roomMakeHost")}</Button>
                     <Button variant="ghost" onclick={() => kickMember(member)}>{t("online.roomKick")}</Button>
                   {/if}
                 </span>

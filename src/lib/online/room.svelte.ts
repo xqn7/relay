@@ -249,6 +249,12 @@ export class RoomClient {
     this.socket.send(JSON.stringify({ type: "kick", user }));
   }
 
+  /** The host gives the room to someone else. */
+  transfer(user: string): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify({ type: "transfer", user }));
+  }
+
   private receive(raw: string): void {
     const message = parseRoomMessage(raw);
     if (!message) return;

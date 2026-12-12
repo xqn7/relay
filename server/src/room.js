@@ -1,7 +1,8 @@
-// One listen-together room (a Durable Object). Everyone in it is connected by WebSocket; any
-// of them can change the song, play, pause or jump, and the room passes that on to the
-// others with the time it happened, so each Relay can catch up to the exact position.
-// Uses the hibernation API: an idle room costs nothing while people just listen.
+// One listen-together room (a Durable Object). Everyone in it is connected by WebSocket; the
+// room's host leads — their song, their play, their seek — and the room passes that on to
+// the others with the time it happened, so each Relay can catch up to the exact position.
+// When the host leaves, the role passes to whoever's still here. Uses the hibernation API:
+// an idle room costs nothing while people just listen.
 
 const MAX_MEMBERS = 10;
 const MAX_MESSAGE = 16 * 1024;
@@ -88,7 +89,19 @@ export class Room {
       this.broadcast({ type: "members", members: this.members(), host });
       return;
     }
+    if (msg.type === "transfer" && typeof msg.user === "string") {
+      // The host hands the role to a member.
+      const host = await this.ctx.storage.get("host");
+      const target = msg.user.slice(0, 40);
+      if (!host || from !== host || target === host || !this.members().includes(target)) return;
+      await this.ctx.storage.put("host", target);
+      this.broadcast({ type: "members", members: this.members(), host: target });
+      return;
+    }
     if (msg.type === "state" && msg.track && typeof msg.track.id === "string" && typeof msg.track.title === "string") {
+      // Only the host's state leads the room; anything else is ignored.
+      const host = await this.ctx.storage.get("host");
+      if (host && from !== host) return;
       const pos = Number(msg.positionMs);
       const positionMs = Number.isFinite(pos) && pos >= 0 ? Math.min(Math.floor(pos), 24 * 60 * 60 * 1000) : 0;
       const track = {
@@ -118,8 +131,12 @@ export class Room {
     if (currentMembers.length === 0) {
       await this.ctx.storage.delete("state");
       await this.ctx.storage.deleteAlarm();
+    } else {
+      // The host gone: the role passes to whoever is still here, so the room keeps going.
+      const host = await this.ctx.storage.get("host");
+      if (host && !currentMembers.includes(host)) await this.ctx.storage.put("host", currentMembers[0]);
     }
-    this.broadcast({ type: "members", members: currentMembers }, ws);
+    this.broadcast({ type: "members", members: currentMembers, host: await this.ctx.storage.get("host") }, ws);
   }
 
   async webSocketError(ws, _error) {

@@ -57,11 +57,11 @@
   --toggle-on: rgba(255, 255, 255, 0.42);
   --knob: #ffffff;
   --field: rgba(0, 0, 0, 0.42);
-  /* The one accent in the app: play controls and active states, nothing else. */
-  --accent-rgb: 250, 45, 72;
-  --accent: #fa2d48;
-  --accent-contrast: #ffffff;
-  --accent-soft: rgba(250, 45, 72, 0.18);
+  /* The quiet accent: play controls and active states look like any other button now. */
+  --accent-rgb: 237, 237, 239;
+  --accent: #ededef;
+  --accent-contrast: #0a0a0b;
+  --accent-soft: rgba(237, 237, 239, 0.14);
   --sh-1: rgba(0, 0, 0, 0.34);
   --sh-2: rgba(0, 0, 0, 0.46);
   /* How strongly the cover colors show in the backdrop. */
@@ -93,10 +93,10 @@
   --toggle-on: #18181b;
   --knob: #ffffff;
   --field: rgba(255, 255, 255, 0.8);
-  --accent-rgb: 252, 60, 68;
-  --accent: #fc3c44;
+  --accent-rgb: 24, 24, 27;
+  --accent: #18181b;
   --accent-contrast: #ffffff;
-  --accent-soft: rgba(252, 60, 68, 0.14);
+  --accent-soft: rgba(24, 24, 27, 0.08);
   --sh-1: rgba(0, 0, 0, 0.12);
   --sh-2: rgba(0, 0, 0, 0.18);
   /* Pastel: full-strength cover colors would fight dark text on a light page. */

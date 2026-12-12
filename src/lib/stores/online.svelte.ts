@@ -38,19 +38,24 @@ class OnlineStore {
   private events: WebSocket | null = null;
   private eventsWanted = false;
   private eventsRetryMs = 3000;
+  /** Counts the pulse beats: every third one speaks even when all seems well. */
+  private beat = 0;
 
   constructor() {
     this.room.onState = (state, receivedAt) => this.applyRoomState(state, receivedAt);
-    this.room.sendState = () => this.sendRoomState(true);
+    this.room.sendState = () => {
+      // An empty room waits for its host's first song.
+      if (this.isHost()) this.sendRoomState(true);
+    };
     this.room.onKicked = () => {
       this.leaveRoom();
       ui.toast(t("online.kickedYou"), "info");
     };
     player.onPlaybackChange = (reason) => this.onPlaybackChange(reason);
     // In a room only its host runs on by itself: a guest's autoplay would drag the whole
-    // room to a random "similar song" at every song's end. Anyone may still choose a song.
-    // Outside a room nothing is gated: your own listening runs on as always.
-    player.autoGate = () => !this.room.code || (!!this.room.host && this.room.host === this.status?.username);
+    // room to a random "similar song" at every song's end. Outside a room nothing is
+    // gated: your own listening runs on as always.
+    player.autoGate = () => !this.room.code || this.isHost();
     // A room hears the plain song: trims and auto-jumps would fight the others' positions.
     player.roomActive = () => !!this.room.code;
     // Back from sleep or another app: what friends are up to, again, and a fresh socket
@@ -61,15 +66,18 @@ class OnlineStore {
       void this.refreshShares();
       if (this.eventsWanted && !this.events) void this.connectEvents();
     });
-    // The room's pulse: every couple of seconds each member says where it is, so everyone
+    // The room's pulse: every couple of seconds the host says where it is, so everyone
     // stays on the same moment instead of drifting apart between song changes. Only a
-    // member whose own song is really playing speaks: a loading, buffering or broken one
-    // would drag the whole room back to its stale moment.
+    // host whose own song is really playing speaks: a loading, buffering or broken one
+    // would drag the whole room back to its stale moment. Every third beat goes out even
+    // when all seems well, so anyone who wandered off is pulled back within seconds.
     window.setInterval(() => {
       if (!this.room.code || !this.room.connected) return;
+      if (!this.isHost()) return;
       if (this.pendingLock || player.loading || player.buffering) return;
       if (!player.isLoaded) return;
-      this.sendRoomState(false);
+      this.beat = (this.beat + 1) % 3;
+      this.sendRoomState(this.beat === 0);
     }, 2000);
   }
 
@@ -284,7 +292,7 @@ class OnlineStore {
   }
 
   /** Leaves the room and gives back the queue it took over. */
-  leaveRoom(): void {
+  leaveRoom(restoreQueue = true): void {
     this.roomState = null;
     this.pendingLock = false;
     this.pendingLockUntil = 0;
@@ -294,9 +302,14 @@ class OnlineStore {
     this.room.leave();
     // Only when the room still owns the queue untouched; anything the user queued in the
     // meantime is theirs and stays.
-    if (saved && player.current && player.queue.items.length === 1) {
+    if (restoreQueue && saved && player.current && player.queue.items.length === 1) {
       player.restoreSavedQueue(saved.queue, saved.positionMs);
     }
+  }
+
+  /** Whether this account runs the room (only the host leads the listening). */
+  isHost(): boolean {
+    return !!this.room.host && this.room.host === this.status?.username;
   }
 
   /** The song as it travels to the room. */
@@ -334,8 +347,7 @@ class OnlineStore {
     this.room.send(track, positionMs, playing);
   }
 
-  /** Local playback changed: while the room's song is still loading, the first moment of
-   *  sound jumps straight to where the room is right now (the load ate a second or two). */
+  /** Local playback changed. */
   private onPlaybackChange(reason: "track" | "state" | "seek"): void {
     if (this.pendingLock && Date.now() < this.pendingLockUntil && reason !== "seek" && player.playing && this.roomState) {
       this.pendingLock = false;
@@ -343,6 +355,16 @@ class OnlineStore {
       const expected = Math.max(0, this.roomState.positionMs + Math.max(0, Date.now() - this.roomStateAt));
       if (Math.abs(player.livePositionMs() - expected) > 150) player.seek(expected);
     }
+    // A member choosing their own song is off to listen on their own: they leave the
+    // room quietly and the party carries on with what the host is playing.
+    if (reason === "track" && this.room.code && !this.isHost() && !this.pendingLock && this.roomState
+        && player.current?.track.id !== this.roomState.track.id) {
+      this.leaveRoom(false);
+      return;
+    }
+    // Only the host's listening leads the room. A guest's pause or seek stays theirs —
+    // the room's next word pulls them back to the shared moment.
+    if (this.room.code && !this.isHost()) return;
     this.sendRoomState(true);
   }
 
