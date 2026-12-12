@@ -30,7 +30,7 @@ jobs:
         with:
           targets: x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@v4
+      - uses: Swatinem/rust-cache@v2
 
       - name: Build for Apple Silicon
         run: npx tauri build --target aarch64-apple-darwin --bundles app,dmg
