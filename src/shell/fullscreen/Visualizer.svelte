@@ -4,7 +4,7 @@
   import type { Rgb } from "../../lib/backdrop/colors";
   import { player } from "../../lib/stores/player.svelte";
 
-  let { colors, style }: { colors: Rgb[]; style: "bars" | "wave" } = $props();
+  let { colors, style }: { colors: Rgb[]; style: "bars" | "wave" | "dots" | "mirror" } = $props();
 
   const BARS = 56;
   /** Frequencies shown: the musical range, spread evenly on a log scale. */
@@ -54,6 +54,30 @@
         ctx.fillStyle = `rgba(${r},${g},${b},0.3)`;
         ctx.beginPath();
         ctx.roundRect(i * gap + (gap - bw) / 2, h - bh, bw, bh, Math.min(bw / 2, 3));
+        ctx.fill();
+      }
+      return;
+    }
+    if (style === "dots") {
+      const gap = w / BARS;
+      for (let i = 0; i < BARS; i++) {
+        const [r, g, b] = mix(i / (BARS - 1));
+        ctx.fillStyle = `rgba(${r},${g},${b},0.55)`;
+        ctx.beginPath();
+        ctx.arc(i * gap + gap / 2, h - Math.max(3, levels[i] * h), Math.max(1.5, gap * 0.22), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
+    if (style === "mirror") {
+      const gap = w / BARS;
+      const bw = Math.max(2, gap * 0.52);
+      for (let i = 0; i < BARS; i++) {
+        const bh = Math.max(2, levels[i] * levels[i] * h * 0.46);
+        const [r, g, b] = mix(i / (BARS - 1));
+        ctx.fillStyle = `rgba(${r},${g},${b},0.34)`;
+        ctx.beginPath();
+        ctx.roundRect(i * gap + (gap - bw) / 2, h / 2 - bh, bw, bh * 2, Math.min(bw / 2, 3));
         ctx.fill();
       }
       return;

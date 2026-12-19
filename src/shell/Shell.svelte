@@ -107,6 +107,7 @@
     const theme = settings.values.theme;
     const root = document.documentElement;
     root.dataset.theme = theme === "light" || (theme === "system" && prefersLight) ? "light" : "dark";
+    root.dataset.palette = settings.values.colorPalette;
     return () => delete root.dataset.theme;
   });
 

@@ -114,6 +114,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             let st = state(app);
             let on = !st.private.load(Ordering::Relaxed);
             st.private.store(on, Ordering::Relaxed);
+            crate::desktop::refresh_discord(&st);
             let _ = app.emit("private-changed", on);
             refresh(app);
         }

@@ -24,9 +24,12 @@ export interface DeviceProfile {
 
 export type Theme = "system" | "light" | "dark";
 export const THEMES: Theme[] = ["system", "light", "dark"];
+export type ColorPalette = "neutral" | "ocean" | "sunset" | "mono";
+export const COLOR_PALETTES: ColorPalette[] = ["neutral", "ocean", "sunset", "mono"];
 
 export const defaults = {
   theme: "dark" as Theme,
+  colorPalette: "neutral" as ColorPalette,
   autoplay: true,
   doubleClick: "play" as "play" | "queue",
   startup: "resume" as "resume" | "empty",
@@ -54,7 +57,7 @@ export const defaults = {
   sponsorBlock: true,
   waveform: false,
   visualizer: false,
-  visualizerStyle: "bars" as "bars" | "wave",
+  visualizerStyle: "bars" as "bars" | "wave" | "dots" | "mirror",
   /** Output device by name; "" = the Windows default. */
   outputDevice: "",
   deviceProfiles: {} as Record<string, DeviceProfile>,
@@ -149,7 +152,7 @@ function valid<K extends SettingKey>(key: K, value: unknown): value is Settings[
   if (key === "backupFolder") return typeof value === "string" && value.length < 1024;
   if (key === "speed") return typeof value === "number" && value >= SPEED_MIN && value <= SPEED_MAX;
   if (key === "pitch") return Number.isInteger(value) && Math.abs(value as number) <= PITCH_RANGE;
-  if (key === "visualizerStyle") return value === "bars" || value === "wave";
+  if (key === "visualizerStyle") return ["bars", "wave", "dots", "mirror"].includes(value as string);
   if (key === "outputDevice") return typeof value === "string" && value.length < 300;
   if (key === "eqPresets") return validUserPresets(value);
   if (key === "deviceProfiles") return validProfiles(value);
@@ -157,6 +160,7 @@ function valid<K extends SettingKey>(key: K, value: unknown): value is Settings[
   if (key === "backgroundId") return typeof value === "string" && value.length <= 64;
   if (key === "backgroundWhere") return Array.isArray(value) && value.length <= 4 && value.every((p) => BACKGROUND_PLACES.includes(p));
   if (key === "theme") return THEMES.includes(value as Theme);
+  if (key === "colorPalette") return COLOR_PALETTES.includes(value as ColorPalette);
   if (key === "visualQuality") return ["auto", "high", "medium", "low"].includes(value as string);
   if (key === "miniPosition") return MINI_POSITIONS.includes(value as MiniPosition);
   if (key === "miniShortcut") return typeof value === "string" && validShortcut(value);

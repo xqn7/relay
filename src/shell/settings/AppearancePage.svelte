@@ -12,7 +12,7 @@
   import { t } from "../../lib/i18n/index.svelte";
   import { lyrics } from "../../lib/stores/lyrics.svelte";
   import { i18n, langName, languages } from "../../lib/i18n/index.svelte";
-  import { IDLE_MINUTES, LYRICS_STYLES, THEMES, settings } from "../../lib/stores/settings.svelte";
+  import { COLOR_PALETTES, IDLE_MINUTES, LYRICS_STYLES, THEMES, settings } from "../../lib/stores/settings.svelte";
   import { ui } from "../../lib/stores/ui.svelte";
   import { desktop } from "../../lib/stores/desktop.svelte";
   import { dialogs } from "../../lib/stores/dialogs.svelte";
@@ -84,6 +84,14 @@
               <span class="bar"></span>
             </span>
             {t(`settings.theme.${theme}`)}
+          </button>
+        {/each}
+      </div>
+      <SettingRow label={t("settings.palette")} desc={t("settings.paletteDesc")} />
+      <div class="themes palettes" role="radiogroup" aria-label={t("settings.palette")}>
+        {#each COLOR_PALETTES as palette (palette)}
+          <button class="theme palette" role="radio" aria-checked={v.colorPalette === palette} class:on={v.colorPalette === palette} onclick={() => settings.set("colorPalette", palette)}>
+            <span class="swatch {palette}" aria-hidden="true"></span>{t(`settings.palette.${palette}`)}
           </button>
         {/each}
       </div>
@@ -221,6 +229,8 @@
             options={[
               { value: "bars", label: t("viz.bars") },
               { value: "wave", label: t("viz.wave") },
+              { value: "dots", label: t("viz.dots") },
+              { value: "mirror", label: t("viz.mirror") },
             ]}
             onchange={(x) => settings.set("visualizerStyle", x)} />
         {/if}
@@ -306,6 +316,27 @@
   .theme:hover:not(.on) .preview {
     outline-color: var(--hairline);
   }
+  .palettes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .palette {
+    display: flex;
+    min-height: 36px;
+    flex-direction: row;
+    align-items: center;
+    gap: 9px;
+  }
+  .swatch {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: inset 0 0 0 1px rgba(var(--ink), 0.18);
+  }
+  .swatch.ocean { background: #36aedd; }
+  .swatch.sunset { background: #f27e5b; }
+  .swatch.mono { background: #aaaab0; }
   .side {
     position: absolute;
     left: 6px;

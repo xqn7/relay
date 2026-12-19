@@ -524,7 +524,7 @@ class Player {
     if (this.autoGate && !this.autoGate()) return;
     // Network trouble explains itself; anything else gets its name, meaning, fix and report.
     const context = `${item.track.title} · ${artistLine(item.track)}`;
-    const details = code === "offline" || code === "network" ? undefined : { label: t("err.details"), run: () => dialogs.open({ kind: "error", error: explain(e), context }) };
+    const details = code === "offline" || code === "network" ? undefined : { label: t("err.details"), run: () => dialogs.open({ kind: "error", error: explain(e), context, track: item.track, onRetry: () => this.retryFailed(item.uid) }) };
     ui.toast(text, "alert", details);
     this.failsInARow += 1;
     if (code === "offline" || code === "network" || this.failsInARow >= MAX_FAILS_IN_A_ROW) {
@@ -846,6 +846,14 @@ class Player {
       this.playNextTracks([version]);
       if (cur) this.next();
     }
+  }
+
+  /** Retries a specific queue entry, including one that failure handling already skipped. */
+  retryFailed(uid: string): void {
+    const index = this.queue.items.findIndex((item) => item.uid === uid);
+    if (index < 0) return;
+    this.setQueue({ ...this.queue, index });
+    this.loadCurrent(true);
   }
 
   // ---- persistence & OS ----------------------------------------------------------------

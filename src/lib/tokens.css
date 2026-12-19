@@ -104,6 +104,29 @@
   color-scheme: light;
 }
 
+/* Optional accent palettes leave the neutral surfaces untouched. */
+:root[data-palette="ocean"] {
+  --accent-rgb: 54, 174, 221;
+  --accent: #36aedd;
+  --accent-contrast: #07151b;
+  --accent-soft: rgba(54, 174, 221, 0.16);
+  --toggle-on: rgba(54, 174, 221, 0.7);
+}
+:root[data-palette="sunset"] {
+  --accent-rgb: 242, 126, 91;
+  --accent: #f27e5b;
+  --accent-contrast: #1d0d08;
+  --accent-soft: rgba(242, 126, 91, 0.16);
+  --toggle-on: rgba(242, 126, 91, 0.72);
+}
+:root[data-palette="mono"] {
+  --accent-rgb: 170, 170, 176;
+  --accent: #aaaab0;
+  --accent-contrast: #111113;
+  --accent-soft: rgba(170, 170, 176, 0.16);
+  --toggle-on: rgba(170, 170, 176, 0.7);
+}
+
 :root {
   /* Frosted glass that keeps the cover colours moving behind the chrome. */
   --blur: blur(32px) saturate(180%);

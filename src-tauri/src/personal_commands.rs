@@ -112,6 +112,7 @@ pub fn private_get(state: St) -> bool {
 #[tauri::command]
 pub fn private_set(state: St, on: bool) -> AppResult<()> {
     state.private.store(on, Ordering::Relaxed);
+    crate::desktop::refresh_discord(state.inner());
     state.app.emit("private-changed", on).map_err(|e| AppError::new("internal", e.to_string()))
 }
 

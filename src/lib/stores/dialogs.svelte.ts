@@ -24,7 +24,7 @@ export type Dialog =
   | { kind: "connection" }
   | { kind: "problem"; text?: string }
   | { kind: "addSongs"; playlistId: string; name: string }
-  | { kind: "error"; error: import("../errors").Explained; context: string }
+  | { kind: "error"; error: import("../errors").Explained; context: string; track?: Track; onRetry?: () => void }
   | { kind: "changelog"; version: string; notes: string }
   | { kind: "update"; info: UpdateInfo }
   | { kind: "hardware"; info: HardwareInfo }

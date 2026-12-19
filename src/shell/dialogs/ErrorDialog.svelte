@@ -8,7 +8,7 @@
   import { dialogs } from "../../lib/stores/dialogs.svelte";
   import { youtube } from "../../lib/stores/youtube.svelte";
 
-  let { error, context }: { error: Explained; context: string } = $props();
+  let { error, context, track, onRetry }: { error: Explained; context: string; track?: import("../../lib/api").Track; onRetry?: () => void } = $props();
 
   function fix() {
     if (error.action === "connection") dialogs.open({ kind: "connection" });
@@ -38,6 +38,10 @@
       <Button variant="primary" icon="youtube" onclick={fix}>{t("err.youtubeSettings")}</Button>
     {:else}
       <Button variant="primary" onclick={() => dialogs.close()}>{t("account.done")}</Button>
+    {/if}
+    {#if track}
+      <Button variant="ghost" icon="layers" onclick={() => { dialogs.open({ kind: "versions", track }); }}>{t("err.findVersion")}</Button>
+      {#if onRetry}<Button variant="secondary" icon="refresh" onclick={() => { onRetry?.(); dialogs.close(); }}>{t("err.retryPlayback")}</Button>{/if}
     {/if}
   {/snippet}
 </Dialog>

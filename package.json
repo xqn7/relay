@@ -1,7 +1,7 @@
 {
   "name": "relay",
   "private": true,
-  "version": "0.1.17",
+  "version": "0.1.18",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
@@ -21,7 +21,7 @@
     "svelte": "^5.57.3",
     "svelte-check": "^4.7.8",
     "typescript": "^6.0.3",
-    "vite": "^8.3.6",
+    "vite": "^8.4.4",
     "vitest": "^5.1.0"
   },
   "dependencies": {

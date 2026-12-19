@@ -137,7 +137,15 @@ pub fn discord_activity(state: &Arc<AppState>, force_on: bool) -> Option<serde_j
 }
 
 pub fn refresh_discord(state: &Arc<AppState>) {
-    let activity = if discord_options(state).is_some() { discord_activity(state, false) } else { None };
+    // Private Session suppresses presence too: sending an empty activity clears the last
+    // song from Discord immediately, and later playback changes remain hidden until it ends.
+    let activity = if state.private.load(Ordering::Relaxed) {
+        None
+    } else if discord_options(state).is_some() {
+        discord_activity(state, false)
+    } else {
+        None
+    };
     state.desktop.discord.set(activity);
 }
 

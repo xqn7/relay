@@ -117,6 +117,16 @@
   const itemIds = $derived(mode === "playlist" ? visible.map((i) => i.itemId) : undefined);
   const totalMs = $derived(items.reduce((sum, i) => sum + (i.track.durationMs ?? 0), 0));
   const unmatched = $derived(items.filter((i) => i.track.via === "none").map((i) => i.track));
+  const duplicateItemIds = $derived.by(() => {
+    if (mode !== "playlist") return [] as string[];
+    const seen = new Set<string>();
+    const duplicates: string[] = [];
+    for (const item of items) {
+      if (seen.has(item.track.id)) duplicates.push(item.itemId);
+      else seen.add(item.track.id);
+    }
+    return duplicates;
+  });
   const filtering = $derived(!!folded || !!artistFilter || sourceFilter !== "all" || downloadFilter !== "all");
 
   const title = $derived(
@@ -222,6 +232,26 @@
   async function addFiles() {
     await api.localAddDialog().catch(fail);
   }
+
+  function cleanDuplicates() {
+    const itemIds = [...duplicateItemIds];
+    if (!itemIds.length) return;
+    dialogs.open({
+      kind: "confirm",
+      title: t("playlist.duplicates"),
+      body: t("playlist.duplicatesConfirm", { n: itemIds.length }),
+      confirm: t("playlist.duplicates"),
+      onConfirm: async () => {
+        try {
+          await api.playlistRemove(id, itemIds);
+          await load();
+          ui.toast(t("playlist.duplicatesRemoved", { n: itemIds.length }), "check");
+        } catch (e) {
+          fail(e);
+        }
+      },
+    });
+  }
 </script>
 
 {#if loading && items.length === 0 && !playlist}
@@ -245,6 +275,7 @@
         <Button variant="primary" icon="play" disabled={tracks.length === 0} onclick={() => playAll(false)}>{t("playlist.playAll")}</Button>
         <IconButton icon="shuffle" label={t("playlist.shuffle")} variant="solid" disabled={tracks.length === 0} onclick={() => playAll(true)} />
         {#if mode === "playlist"}
+          {#if duplicateItemIds.length > 0}<Button variant="secondary" icon="trash" onclick={cleanDuplicates}>{t("playlist.duplicates", { n: duplicateItemIds.length })}</Button>{/if}
           <Button variant="secondary" icon="plus" onclick={() => dialogs.open({ kind: "addSongs", playlistId: id, name: title })}>{t("addSongs.button")}</Button>
         {:else}
           <Button
