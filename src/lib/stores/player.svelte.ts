@@ -429,7 +429,17 @@ class Player {
     const token = ++this.loadToken;
     this.restoreAtMs = 0;
     this.preloadedUid = null;
-    if (!item) return;
+    if (!item) {
+      // Removing the last queued item can invalidate an in-flight load. That load's
+      // finally block is token-guarded, so clear the UI state here for the new token.
+      this.loading = false;
+      this.playing = false;
+      this.loadedUid = null;
+      this.via = null;
+      this.positionMs = this.durationMs = 0;
+      this.engine.unload();
+      return;
+    }
     this.loading = autoplay;
     this.via = null;
     this.beginCount(item);

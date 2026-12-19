@@ -186,7 +186,12 @@ pub async fn check_all(state: &Arc<AppState>) -> Vec<Check> {
 }
 
 async fn run_checks(state: &Arc<AppState>) -> Vec<Check> {
-    let internet = probe(state, true).await;
+    // The diagnostic must not queue behind the background connectivity probe: if that
+    // probe is stalled in OS networking/DNS, the UI would otherwise receive no result
+    // for the whole 45 s UI watchdog. Run a separately bounded check for this command.
+    let internet = tokio::time::timeout(CHECK_TIMEOUT, reachable(state)).await.unwrap_or(false);
+    *lock_last(state) = Some(Instant::now());
+    set(state, internet);
     if !internet {
         let mut out = vec![Check { id: "internet", ok: false, code: "offline", detail: "connectivity test failed".into() }];
         for id in ["youtube", "soundcloud", "spotify", "covers", "lyrics"] {

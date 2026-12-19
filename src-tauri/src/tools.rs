@@ -60,8 +60,7 @@ trait NoWindow {
 #[cfg(windows)]
 impl NoWindow for &mut tokio::process::Command {
     fn no_window(self) -> Self {
-        use std::os::windows::process::CommandExt;
-        self.no_window()
+        self.creation_flags(CREATE_NO_WINDOW)
     }
 }
 

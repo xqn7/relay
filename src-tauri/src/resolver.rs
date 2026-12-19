@@ -71,13 +71,11 @@ impl Steps for Live<'_> {
     }
 }
 
-/// Resolves within RESOLVE_TIMEOUT or fails with a clear "nothing playable" error.
+/// Gives each source a bounded chance, so a slow YouTube request does not prevent trying
+/// the SoundCloud stand-in (or vice versa).
 pub async fn resolve(state: &AppState, track: &Track, quality: Quality, fresh: bool) -> AppResult<Resolution> {
     let steps = Live { state, quality, fresh };
-    match tokio::time::timeout(RESOLVE_TIMEOUT, resolve_with(&steps, track)).await {
-        Ok(r) => r,
-        Err(_) => Err(AppError::new("nothing_playable", "timed out after 20 s")),
-    }
+    resolve_with(&steps, track).await
 }
 
 /// Looks the song up ahead of a likely click (the pointer rests on it) so the click finds its
@@ -104,7 +102,9 @@ async fn resolve_with(steps: &impl Steps, requested: &Track) -> AppResult<Resolu
     } else {
         requested
     };
-    let native_err = match steps.native(track).await {
+    let native = tokio::time::timeout(RESOLVE_TIMEOUT, steps.native(track)).await
+        .unwrap_or_else(|_| Err(AppError::new("timeout", "source lookup timed out after 20 s")));
+    let native_err = match native {
         Ok(stream) => {
             steps.status(SourceStatus { source: source_name(&track.source), ok: true, code: "ok", fallback: None });
             return Ok(Resolution { played: track.clone(), stream, stand_in: false });
@@ -120,7 +120,9 @@ async fn resolve_with(steps: &impl Steps, requested: &Track) -> AppResult<Resolu
         code: native_err.code,
         fallback: Some(source_name(fallback)),
     });
-    match steps.stand_in(track, fallback).await {
+    let stand_in = tokio::time::timeout(RESOLVE_TIMEOUT, steps.stand_in(track, fallback)).await
+        .unwrap_or_else(|_| Err(AppError::new("timeout", "stand-in lookup timed out after 20 s")));
+    match stand_in {
         Ok((played, stream)) => Ok(Resolution { played, stream, stand_in: true }),
         // YouTube asking for a sign-in is worth saying (the UI can offer it) over "nothing found".
         Err(e) => {
@@ -293,7 +295,7 @@ mod tests {
     }
 
     fn run(steps: &Fake, track: &Track) -> AppResult<Resolution> {
-        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(resolve_with(steps, track))
+        tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(resolve_with(steps, track))
     }
 
     #[test]
