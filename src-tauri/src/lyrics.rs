@@ -286,6 +286,7 @@ async fn look_up(state: &AppState, track: &Track) -> AppResult<Option<Lyrics>> {
             Ok(Some(text)) => return Ok(Some(Lyrics { synced: None, plain: Some(text), instrumental: false, source: "genius".into(), credit: None })),
             Ok(None) => {}
             Err(e) => {
+                // A refusal is logged once; Genius is then skipped for the rest of the session.
                 eprintln!("Genius lyrics failed: {e}");
                 break;
             }

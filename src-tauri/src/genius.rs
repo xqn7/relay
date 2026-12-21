@@ -9,6 +9,7 @@ use crate::matcher::fold;
 use crate::util::encode_query;
 use crate::AppState;
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SEARCH: &str = "https://genius.com/api/search/song";
 const PAGES: &str = "https://genius.com/";
@@ -16,8 +17,24 @@ const PAGES: &str = "https://genius.com/";
 const MAX_PAGE_BYTES: usize = 3 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 
+/// Set once Genius refuses Relay's requests (its bot protection answers 403). A refusal holds
+/// for every song, so Relay stops asking for the rest of the session instead of waiting on
+/// another refused request for each song without lyrics.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
 /// Lyrics for `artist` – `title` from Genius, if it has the song.
 pub async fn lyrics(state: &AppState, artist: &str, title: &str) -> AppResult<Option<String>> {
+    if REFUSED.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    let result = fetch(state, artist, title).await;
+    if matches!(&result, Err(e) if e.code == "forbidden") {
+        REFUSED.store(true, Ordering::Relaxed);
+    }
+    result
+}
+
+async fn fetch(state: &AppState, artist: &str, title: &str) -> AppResult<Option<String>> {
     let url = format!("{SEARCH}?per_page=5&q={}", encode_query(&format!("{artist} {title}")));
     let found = state.http.get_json(&url).await?;
     let Some(page) = best_hit(&found, artist, title) else { return Ok(None) };

@@ -56,6 +56,8 @@ interface Deck {
   samples: number[] | null;
   /** A trimmed song ends here (seconds) instead of at its real end. */
   endS: number | null;
+  /** Drops a start position still waiting for this deck's song to load (see seekWhenReady). */
+  cancelSeek: (() => void) | null;
 }
 
 type SinkContext = AudioContext & { setSinkId(id: string): Promise<void> };
@@ -137,7 +139,7 @@ export class AudioEngine {
     analyser.fftSize = 2048;
     source.connect(norm).connect(fade).connect(this.bus!);
     source.connect(analyser);
-    const deck: Deck = { el, norm, fade, analyser, url: null, ownPauses: 0, samples: null, endS: null };
+    const deck: Deck = { el, norm, fade, analyser, url: null, ownPauses: 0, samples: null, endS: null, cancelSeek: null };
     el.addEventListener("timeupdate", () => i === this.active && this.onTime(deck));
     el.addEventListener("ended", () => i === this.active && this.onEnded());
     el.addEventListener("waiting", () => i === this.active && this.setBuffering(true));
@@ -211,6 +213,8 @@ export class AudioEngine {
   }
 
   private prepareDeck(deck: Deck, url: string, loudnessDb: number | null, endMs: number | null): void {
+    // A start position meant for the song this deck held before must not land on the new one.
+    deck.cancelSeek?.();
     deck.url = url;
     deck.el.src = url;
     deck.el.load();
@@ -418,14 +422,31 @@ export class AudioEngine {
     return new Promise((r) => setTimeout(r, seconds * 1000));
   }
 
+  /** Moves to `seconds` once the deck's current song has loaded far enough. Settles without
+   *  seeking if that song fails or the deck is given another song first: before, the waiting
+   *  seek stayed attached and moved the deck's next song to this one's position, and a song
+   *  that failed to load left its caller waiting forever. */
   private seekWhenReady(deck: Deck, seconds: number): Promise<void> {
+    deck.cancelSeek?.();
     return new Promise((resolve) => {
-      const apply = () => {
+      if (deck.el.readyState >= 1) {
         deck.el.currentTime = seconds;
         resolve();
+        return;
+      }
+      const finish = () => {
+        deck.el.removeEventListener("loadedmetadata", onMetadata);
+        deck.el.removeEventListener("error", finish);
+        if (deck.cancelSeek === finish) deck.cancelSeek = null;
+        resolve();
       };
-      if (deck.el.readyState >= 1) apply();
-      else deck.el.addEventListener("loadedmetadata", apply, { once: true });
+      const onMetadata = () => {
+        deck.el.currentTime = seconds;
+        finish();
+      };
+      deck.el.addEventListener("loadedmetadata", onMetadata);
+      deck.el.addEventListener("error", finish);
+      deck.cancelSeek = finish;
     });
   }
 

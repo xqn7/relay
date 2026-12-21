@@ -39,6 +39,11 @@ class OnlineStore {
   private events: WebSocket | null = null;
   private eventsWanted = false;
   private eventsRetryMs = 3000;
+  /** Bumped on every open and close, so a connect or retry started before it gives up. */
+  private eventsGen = 0;
+  /** The generation whose connect is waiting for the server, so a focus or retry doesn't start
+   *  a second one. Per generation: a connect left over from before a reopen never blocks it. */
+  private eventsConnecting: number | null = null;
   /** Counts the pulse beats: every third one speaks even when all seems well. */
   private beat = 0;
 
@@ -225,29 +230,36 @@ class OnlineStore {
     this.closeEvents();
     this.eventsWanted = true;
     this.eventsRetryMs = 3000;
-    void this.connectEvents();
+    void this.connectEvents(0, this.eventsGen);
   }
 
   private closeEvents(): void {
     this.eventsWanted = false;
+    this.eventsGen++;
     this.events?.close();
     this.events = null;
   }
 
-  private async connectEvents(retry = 0): Promise<void> {
-    if (!this.eventsWanted) return;
+  /** One socket at a time: a call while one is open or connecting, or from before the last
+   *  open/close (`gen`), does nothing. Without this, a window focus during a reconnect started
+   *  a second chain, and the extra sockets stayed open even after signing out. */
+  private async connectEvents(retry = 0, gen = this.eventsGen): Promise<void> {
+    if (!this.eventsWanted || gen !== this.eventsGen || this.events || this.eventsConnecting === gen) return;
+    this.eventsConnecting = gen;
     const socket = await api
       .onlineEventsSocket()
       .then((url) => new WebSocket(url))
       .catch(() => null);
-    if (!this.eventsWanted) {
+    // Cleared in the same step that sets `events` below, so nothing can slip in between.
+    if (this.eventsConnecting === gen) this.eventsConnecting = null;
+    if (!this.eventsWanted || gen !== this.eventsGen) {
       socket?.close();
       return;
     }
     if (!socket) {
       // The server is out of reach: try again in a while, easing off each time.
       const wait = Math.min(this.eventsRetryMs * (retry + 1), 60_000);
-      window.setTimeout(() => void this.connectEvents(Math.min(retry + 1, 10)), wait);
+      window.setTimeout(() => void this.connectEvents(Math.min(retry + 1, 10), gen), wait);
       return;
     }
     this.eventsRetryMs = 3000;
@@ -268,7 +280,7 @@ class OnlineStore {
     socket.onclose = () => {
       if (this.events === socket) this.events = null;
       // Back on when the connection drops, unless the account signed out in between.
-      if (this.eventsWanted) window.setTimeout(() => void this.connectEvents(), this.eventsRetryMs);
+      if (this.eventsWanted && gen === this.eventsGen) window.setTimeout(() => void this.connectEvents(0, gen), this.eventsRetryMs);
     };
     // Keep the socket warm through idle periods.
     const ping = window.setInterval(() => {

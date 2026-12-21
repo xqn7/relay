@@ -635,7 +635,9 @@ pub fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            // Bytes, not `&s[..]`: the two characters after a '%' may be a multi-byte letter,
+            // and slicing the str through the middle of one panics.
+            if let Some(b) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(b);
                 i += 3;
                 continue;
@@ -695,5 +697,8 @@ mod tests {
     fn decodes_ids() {
         assert_eq!(percent_decode("youtube%3AabcD_-1"), "youtube:abcD_-1");
         assert_eq!(percent_decode("x%2"), "x%2");
+        // A non-ASCII letter right after '%' used to panic (str sliced mid-character).
+        assert_eq!(percent_decode("%aé"), "%aé");
+        assert_eq!(percent_decode("Beyonc%C3%A9"), "Beyoncé");
     }
 }

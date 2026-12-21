@@ -207,7 +207,10 @@ async fn import_playlist(state: &Arc<AppState>, account: &str, job_id: &str, lis
 /// Matches every imported song (YouTube and SoundCloud songs need none) and returns those
 /// that found nothing. Fails only if matching broke for every song, e.g. when offline.
 async fn match_all(state: &Arc<AppState>, job_id: &str, tracks: &[Track], cancelled: &AtomicBool) -> AppResult<Vec<Track>> {
-    let todo: Vec<Track> = tracks.iter().filter(|t| is_import_only(&t.source)).cloned().collect();
+    // Each song once: a playlist that holds a song twice would otherwise look it up twice and
+    // list it twice in the report, whose list is keyed by song id (a repeated key breaks it).
+    let mut seen = std::collections::HashSet::new();
+    let todo: Vec<Track> = tracks.iter().filter(|t| is_import_only(&t.source) && seen.insert(t.id.as_str())).cloned().collect();
     let total = todo.len();
     if total == 0 {
         return Ok(Vec::new());
