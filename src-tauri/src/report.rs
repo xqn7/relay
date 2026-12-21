@@ -60,18 +60,6 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// Version and OS name: enough to reproduce, nothing personal.
-#[cfg(not(windows))]
-fn about(state: &AppState) -> String {
-    format!(
-        "{} {} · macOS {} · {}",
-        crate::app_name(),
-        state.app.package_info().version,
-        format!("macOS {}", std::process::Command::new("sw_vers").arg("-productVersion").output().map(|o| o.stdout.iter().map(|&b| b as char).collect::<String>().trim().to_string()).unwrap_or_default()),
-        if state.net.online() { "online" } else { "offline" }
-    )
-}
-
-#[cfg(windows)]
 fn about(state: &AppState) -> String {
     let windows = crate::winreg::get_machine_string(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "DisplayVersion").unwrap_or_default();
     let build = crate::winreg::get_machine_string(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").unwrap_or_default();

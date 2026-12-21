@@ -2,11 +2,8 @@
 //! from it. Only genuinely weak PCs get a lower level; normal and strong ones get High.
 
 use serde::{Deserialize, Serialize};
-#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
-#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
-#[cfg(windows)]
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 const VENDOR_INTEL: u32 = 0x8086;
@@ -63,21 +60,6 @@ pub fn is_integrated(vendor: u32, name: &str, dedicated_mb: u64) -> bool {
     }
 }
 
-#[cfg(not(windows))]
-pub fn detect() -> Hardware {
-    Hardware {
-        cpu: "Apple Silicon".into(),
-        cores: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4),
-        ram_gb: 8,
-        gpu: "Apple GPU".into(),
-        gpu_integrated: true,
-        width: 0,
-        height: 0,
-        refresh_hz: 0,
-    }
-}
-
-#[cfg(windows)]
 pub fn detect() -> Hardware {
     let cpu = crate::winreg::get_machine_string(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")
         .unwrap_or_default();
@@ -87,7 +69,6 @@ pub fn detect() -> Hardware {
     Hardware { cpu, cores, ram_gb: ram_gb(), gpu, gpu_integrated, width, height, refresh_hz }
 }
 
-#[cfg(windows)]
 fn ram_gb() -> u32 {
     let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     // SAFETY: the struct carries its own size, as the call requires.
@@ -100,7 +81,6 @@ fn ram_gb() -> u32 {
 
 /// The graphics adapter with the most memory of its own (the one doing the work on laptops
 /// with two), skipping software renderers.
-#[cfg(windows)]
 fn gpu() -> Option<(String, bool)> {
     // SAFETY: DXGI enumeration; every returned object is reference counted by the bindings.
     unsafe {
@@ -126,7 +106,6 @@ fn gpu() -> Option<(String, bool)> {
     }
 }
 
-#[cfg(windows)]
 fn display() -> (u32, u32, u32) {
     let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
     // SAFETY: the primary display's current mode, into a struct that carries its own size.

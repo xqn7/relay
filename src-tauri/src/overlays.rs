@@ -114,7 +114,6 @@ fn build(app: &AppHandle, label: &'static str) -> tauri::Result<WebviewWindow> {
         builder = builder.effects(WindowEffectsConfig { effects: vec![Effect::Acrylic], ..Default::default() });
     }
     let window = builder.build()?;
-    #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         tool_window(hwnd);
         if blur {
@@ -139,9 +138,7 @@ fn build(app: &AppHandle, label: &'static str) -> tauri::Result<WebviewWindow> {
 // After creation, overlays are only changed through Win32: Tauri's runtime keeps its own copy
 // of the window's state (hidden, since it was never shown through Tauri, which would take focus)
 // and writes it back on many calls (resize, click-through, always on top), hiding the window.
-// (Windows only: macOS has no shared webview state to fight over.)
 
-#[cfg(windows)]
 mod imp {
 use tauri::WebviewWindow;
 use windows::Win32::Foundation::HWND;
@@ -225,57 +222,12 @@ pub fn show_quietly(window: &WebviewWindow, on_top: bool) {
 
 }
 
-#[cfg(windows)]
 pub use imp::{hide, is_shown, round_corners, set_bounds, set_click_through, set_on_top, show_quietly, tool_window};
 
-/// macOS twins, on Tauri's own window APIs. `show` doesn't take focus here, so the
-/// "quietly" part holds too.
-#[cfg(not(windows))]
-mod imp {
-use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
-
-pub fn set_click_through(window: &WebviewWindow, on: bool) {
-    let _ = window.set_ignore_cursor_events(on);
-}
-
-pub fn is_shown(window: &WebviewWindow) -> bool {
-    window.is_visible().unwrap_or(false)
-}
-
-pub fn hide(window: &WebviewWindow) {
-    let _ = window.hide();
-}
-
-pub fn set_bounds(window: &WebviewWindow, x: i32, y: i32, size: Option<(i32, i32)>) {
-    let _ = window.set_position(PhysicalPosition::new(x, y));
-    if let Some((w, h)) = size {
-        let _ = window.set_size(PhysicalSize::new(w as u32, h as u32));
-    }
-}
-
-pub fn set_on_top(window: &WebviewWindow, on_top: bool) {
-    let _ = window.set_always_on_top(on_top);
-}
-
-pub fn show_quietly(window: &WebviewWindow, on_top: bool) {
-    let _ = window.set_always_on_top(on_top);
-    let _ = window.show();
-}
-}
-
-#[cfg(not(windows))]
-pub use imp::{hide, is_shown, set_bounds, set_click_through, set_on_top, show_quietly};
-
-/// Windows 11's rounded corners and blur don't exist on macOS; the pill draws itself.
-#[cfg(windows)]
+/// Windows 11 draws rounded corners and blur; on Windows 10 the pill draws itself.
 fn is_windows_11() -> bool {
     let build = crate::winreg::get_machine_string(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber");
     build.and_then(|b| b.parse::<u32>().ok()).is_some_and(|b| b >= 22000)
-}
-
-#[cfg(not(windows))]
-fn is_windows_11() -> bool {
-    false
 }
 
 /// The work area (screen minus taskbar) of the primary monitor, and its scale.

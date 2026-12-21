@@ -1,9 +1,6 @@
 //! Tells the UI when Windows switches the default audio output (e.g. headphones unplugged),
-//! so playback can pause instead of suddenly coming out of the speakers. macOS reports
-//! default-output changes through its own audio system; the page's output picker is a
-//! WebView2 mechanism and doesn't exist there, so nothing is watched or allowed on macOS.
+//! so playback can pause instead of suddenly coming out of the speakers.
 
-#[cfg(windows)]
 mod imp {
     use tauri::{AppHandle, Emitter};
     use windows::core::{Result, PCWSTR};
@@ -88,11 +85,4 @@ mod imp {
     }
 }
 
-#[cfg(windows)]
 pub use imp::{allow_output_names, watch};
-
-#[cfg(not(windows))]
-pub fn watch(_app: tauri::AppHandle) {}
-
-#[cfg(not(windows))]
-pub fn allow_output_names(_window: &tauri::WebviewWindow) {}

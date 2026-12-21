@@ -334,6 +334,8 @@
     background: var(--accent);
     box-shadow: inset 0 0 0 1px rgba(var(--ink), 0.18);
   }
+  .swatch.neutral { background: #ededef; }
+  :global(:root[data-theme="light"]) .swatch.neutral { background: #18181b; }
   .swatch.ocean { background: #36aedd; }
   .swatch.sunset { background: #f27e5b; }
   .swatch.mono { background: #aaaab0; }

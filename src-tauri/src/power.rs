@@ -1,9 +1,7 @@
 //! Keeps the PC from going to sleep while music plays. On Windows only the system is kept
 //! awake (a power request tied to a handle, not to whichever thread made the call), so the
-//! screen still turns off on its usual timer. macOS keeps the system awake on its own while
-//! an app is playing sound, so there is nothing to request there.
+//! screen still turns off on its usual timer.
 
-#[cfg(windows)]
 mod imp {
     use std::sync::Mutex;
     use windows::core::PWSTR;
@@ -61,14 +59,4 @@ mod imp {
     }
 }
 
-#[cfg(windows)]
 pub use imp::KeepAwake;
-
-#[cfg(not(windows))]
-#[derive(Default)]
-pub struct KeepAwake;
-
-#[cfg(not(windows))]
-impl KeepAwake {
-    pub fn set(&self, _on: bool) {}
-}

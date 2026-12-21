@@ -41,9 +41,8 @@ lofty = "0.25"
 # Event-based watching of the Local music folder, no polling.
 notify = "8"
 
-# All of these are Windows-only by nature: the registry, WebView2, WinRT (media overlay,
+# Relay is Windows-only. These reach the registry, WebView2, WinRT (media overlay,
 # network status, cover drag-out), the Credential Manager and Windows Hello.
-[target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
 # Already part of Tauri's WebView2 layer; used to let the page list audio outputs by name.
 webview2-com = "0.39"

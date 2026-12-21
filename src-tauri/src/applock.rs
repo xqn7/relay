@@ -7,13 +7,9 @@ use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use rusqlite::{params, OptionalExtension};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
-#[cfg(windows)]
 use windows::core::HSTRING;
-#[cfg(windows)]
 use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability};
-#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
-#[cfg(windows)]
 use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
 
 /// Wrong PINs in a row before a pause, and how long the pause is.
@@ -88,12 +84,6 @@ pub fn turn_off(db: &Db, account_id: &str, password: &str) -> AppResult<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
-pub fn set_hello(_db: &Db, _account_id: &str, _on: bool) -> AppResult<()> {
-    Err(AppError::new("no_hello", ""))
-}
-
-#[cfg(windows)]
 pub fn set_hello(db: &Db, account_id: &str, on: bool) -> AppResult<()> {
     if on && settings_of(db, account_id)?.0.is_none() {
         return Err(AppError::new("no_pin", "set a PIN first"));
@@ -123,24 +113,12 @@ pub fn unlock_with_pin(db: &Db, lock: &Lock, account_id: &str, pin: &str) -> App
     Err(AppError::new("wrong_pin", ""))
 }
 
-#[cfg(not(windows))]
-pub fn hello_available() -> bool {
-    false
-}
-
-#[cfg(windows)]
 pub fn hello_available() -> bool {
     UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()).is_ok_and(|a| a == UserConsentVerifierAvailability::Available)
 }
 
 /// Asks Windows Hello (face, fingerprint or the Windows PIN) over Relay's window. Blocking:
 /// call it off the async workers.
-#[cfg(not(windows))]
-pub fn verify_with_hello(_window: isize, _message: &str) -> AppResult<bool> {
-    Err(AppError::new("no_hello", ""))
-}
-
-#[cfg(windows)]
 pub fn verify_with_hello(window: isize, message: &str) -> AppResult<bool> {
     let interop = windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>().map_err(|e| AppError::new("hello_unavailable", e.to_string()))?;
     // SAFETY: the handle is Relay's own main window, alive while the app runs.

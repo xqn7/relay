@@ -192,7 +192,6 @@ pub fn is_game(state: &AppState) -> bool {
 /// Adds or removes the Windows startup entry. Re-written on every start while on, so it keeps
 /// pointing at the installed exe after an update.
 pub fn sync_autostart(state: &AppState) {
-    #[cfg(windows)]
     {
         let on = state.db.pref::<bool>("startWithWindows").unwrap_or(false);
         let result: Result<(), String> = if on {
@@ -207,9 +206,6 @@ pub fn sync_autostart(state: &AppState) {
             eprintln!("start with Windows entry failed: {e}");
         }
     }
-    // macOS: started from Login Items, which Relay can't write to without more plumbing.
-    #[cfg(not(windows))]
-    let _ = state;
 }
 
 // ---- settings ---------------------------------------------------------------------------------

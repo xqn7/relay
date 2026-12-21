@@ -50,7 +50,6 @@ fn key_code(key: &str) -> Option<u32> {
     (1..=24).contains(&n).then_some(0x70 + n - 1)
 }
 
-#[cfg(windows)]
 mod imp {
 use super::Shortcut;
 use crate::AppState;
@@ -215,27 +214,7 @@ fn fullscreen_app_in_front() -> bool {
 
 }
 
-#[cfg(windows)]
 pub use imp::{set_game_mode, set_shortcut, shortcut_ok, start};
-
-/// macOS has no global hotkey registration or fullscreen-game detection wired up here;
-/// the mini player opens from the UI, and Game mode simply never engages.
-#[cfg(not(windows))]
-pub fn start(_app: tauri::AppHandle, _shortcut: Option<Shortcut>) {}
-
-#[cfg(not(windows))]
-pub fn shortcut_ok() -> bool {
-    true
-}
-
-#[cfg(not(windows))]
-pub fn set_shortcut(_shortcut: Option<Shortcut>) {}
-
-#[cfg(not(windows))]
-pub fn recheck_game() {}
-
-#[cfg(not(windows))]
-pub fn set_game_mode(_enabled: bool) {}
 
 #[cfg(test)]
 mod tests {

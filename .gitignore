@@ -1,7 +1,5 @@
-# Planning files (local only)
-prompt.md
-PLAN.md
-START HERE.txt
+# Planning files from the build phases (local only)
+/archive/
 /design-reference/
 
 # Secrets — never commit

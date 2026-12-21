@@ -57,17 +57,9 @@ trait NoWindow {
     fn no_window(self) -> Self;
 }
 
-#[cfg(windows)]
 impl NoWindow for &mut tokio::process::Command {
     fn no_window(self) -> Self {
         self.creation_flags(CREATE_NO_WINDOW)
-    }
-}
-
-#[cfg(not(windows))]
-impl NoWindow for &mut tokio::process::Command {
-    fn no_window(self) -> Self {
-        self
     }
 }
 

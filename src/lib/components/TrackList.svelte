@@ -111,7 +111,7 @@
     if (e.shiftKey) {
       const [a, b] = [Math.min(anchor, i), Math.max(anchor, i)];
       selected = new Set(Array.from({ length: b - a + 1 }, (_, k) => a + k));
-    } else if (e.ctrlKey || e.metaKey) {
+    } else if (e.ctrlKey) {
       const next = new Set(selected);
       if (next.has(i)) next.delete(i);
       else next.add(i);
@@ -203,7 +203,7 @@
 
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") selected = new Set();
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !(e.target instanceof HTMLInputElement)) {
+    if (e.ctrlKey && e.key.toLowerCase() === "a" && !(e.target instanceof HTMLInputElement)) {
       e.preventDefault();
       selected = new Set(tracks.map((_, i) => i));
     }

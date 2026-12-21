@@ -1,5 +1,5 @@
 //! The OS media overlay: on Windows that's SMTC (the volume flyout / lock screen), which also
-//! routes hardware media keys to the player. macOS gets no overlay for now.
+//! routes hardware media keys to the player.
 
 use serde::{Deserialize, Serialize};
 
@@ -38,7 +38,6 @@ pub struct SongLinks {
     pub spotify: Option<String>,
 }
 
-#[cfg(windows)]
 mod imp {
     use std::sync::Mutex;
     use tauri::{AppHandle, Emitter};
@@ -167,25 +166,4 @@ mod imp {
 }
 }
 
-#[cfg(windows)]
 pub use imp::MediaControls;
-
-/// No OS media overlay on macOS yet: the methods are there, they just do nothing.
-#[cfg(not(windows))]
-#[derive(Default)]
-pub struct MediaControls;
-
-#[cfg(not(windows))]
-impl MediaControls {
-    pub fn attach(_app: &tauri::AppHandle, _hwnd: Option<isize>) -> Self {
-        Self
-    }
-
-    pub fn set_track(&self, _np: &NowPlaying) {}
-
-    pub fn set_playing(&self, _playing: bool) {}
-
-    pub fn set_position(&self, _position_ms: u64, _duration_ms: u64) {}
-
-    pub fn clear(&self) {}
-}

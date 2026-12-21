@@ -6,6 +6,9 @@
   src: url("./assets/fonts/InterVariable.woff2") format("woff2");
   font-weight: 100 900;
   font-display: block;
+  /* Subset to Latin, Greek, Cyrillic and Vietnamese plus punctuation and symbols, keeping
+     only the layout features the app uses (pyftsubset; 344 KB → 245 KB). Other scripts
+     fall back to Segoe UI. */
 }
 
 /* Registered so the cover-color backdrop can transition between colors smoothly. */
@@ -186,7 +189,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, "Segoe UI", sans-serif;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
   font-size: var(--fs-md);
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
