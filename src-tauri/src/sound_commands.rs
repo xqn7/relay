@@ -37,7 +37,10 @@ pub async fn sponsor_segments(state: St<'_>, video_id: String) -> AppResult<Vec<
 #[tauri::command]
 pub async fn other_versions(state: St<'_>, track: Track) -> AppResult<Vec<Version>> {
     check_tracks(std::slice::from_ref(&track))?;
-    versions::find(&state, &track).await
+    // Boxed: Tauri builds a command's future on the main thread (1 MB stack). The searches are
+    // far too big to be built there in a release build, so the command only holds a pointer
+    // and the search itself is built on a worker thread when it first runs.
+    Box::pin(versions::find(&state, &track)).await
 }
 
 /// Asks for a folder, then saves the songs there as MP3s. With a range (clip export) only
