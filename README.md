@@ -120,9 +120,9 @@ holds listen-together rooms.
 - **Your password never leaves the PC.** Two keys come from it with Argon2: one proves the
   account to the server (which keeps only its hash), the other encrypts the library, so the
   server can't read it.
-- **Nothing is shared unless you ask.** The server is only used for what you turn on in
-  Settings → Online: the online account, "Show what I play", the library sync and short
-  links. A private session sends nothing.
+- **The library stays on the PC unless you ask.** It is only uploaded, encrypted, after you
+  turn on **Library sync** in Settings → Account. The [web player](https://xqn7.github.io/relay/play/)
+  plays that library in a browser. A private session sends nothing.
 - **The server address is yours to choose.** The build knows one address, and Settings →
   Online → **Server address** points Relay at another one (a Worker of your own, or one
   running on your own machine at `http://127.0.0.1:8787`).

@@ -1359,7 +1359,7 @@ export const fr: Record<Key, string> = {
   "online.activityDesc": "Tes amis voient le morceau que tu écoutes en ce moment.",
   "online.activityNote": "Tant que c'est éteint, personne ne voit rien.",
   "online.sync": "Synchronisation de la bibliothèque",
-  "online.syncDesc": "Garde ta bibliothèque chiffrée sur le serveur, pour qu'un autre PC puisse la récupérer.",
+  "online.syncDesc": "Garde ta bibliothèque chiffrée sur le serveur, pour tes autres PC et le lecteur web.",
   "online.syncOn": "La synchronisation de la bibliothèque est activée.",
   "online.syncNow": "Synchroniser",
   "online.syncDone": "Bibliothèque synchronisée.",

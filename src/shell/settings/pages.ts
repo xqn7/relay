@@ -22,6 +22,7 @@ export const pages: PageDef[] = [
     rows: [
       ["account.password", "account.passwordDesc"],
       ["account.recovery", "account.recoveryDesc"],
+      ["online.sync", "online.syncDesc"],
       ["lock.title", "lock.desc"],
       ["account.history", "account.historyDesc"],
     ],

@@ -1372,7 +1372,7 @@ export const de: Record<Key, string> = {
   "online.activityDesc": "Freunde sehen den Song, den du gerade hörst.",
   "online.activityNote": "Solange das aus ist, sieht niemand etwas.",
   "online.sync": "Bibliotheksabgleich",
-  "online.syncDesc": "Halte deine Bibliothek verschlüsselt auf dem Server, damit ein anderer PC sie übernehmen kann.",
+  "online.syncDesc": "Halte deine Bibliothek verschlüsselt auf dem Server, für deine anderen PCs und den Web-Player.",
   "online.syncOn": "Der Bibliotheksabgleich ist an.",
   "online.syncNow": "Jetzt abgleichen",
   "online.syncDone": "Bibliothek abgeglichen.",

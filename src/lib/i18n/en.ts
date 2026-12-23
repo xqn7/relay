@@ -1384,7 +1384,7 @@ export const en = {
   "online.activityDesc": "Friends see the song you're playing right now.",
   "online.activityNote": "Nobody sees anything while this is off.",
   "online.sync": "Library sync",
-  "online.syncDesc": "Keep your library on the server, encrypted, so another PC can pick it up.",
+  "online.syncDesc": "Keep your library on the server, encrypted, for your other PCs and the web player.",
   "online.syncOn": "Library sync is on.",
   "online.syncNow": "Sync now",
   "online.syncDone": "Library synced.",

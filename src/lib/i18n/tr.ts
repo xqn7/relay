@@ -1359,7 +1359,7 @@ export const tr: Record<Key, string> = {
   "online.activityDesc": "Arkadaşların şu an dinlediğin şarkıyı görür.",
   "online.activityNote": "Kapalıyken kimse hiçbir şey görmez.",
   "online.sync": "Kitaplık eşitleme",
-  "online.syncDesc": "Kitaplığını şifreli olarak sunucuda tut, böylece başka bir bilgisayar onu devralabilsin.",
+  "online.syncDesc": "Kitaplığını şifreli olarak sunucuda tut; diğer bilgisayarların ve web oynatıcı için.",
   "online.syncOn": "Kitaplık eşitleme açık.",
   "online.syncNow": "Şimdi eşitle",
   "online.syncDone": "Kitaplık eşitlendi.",

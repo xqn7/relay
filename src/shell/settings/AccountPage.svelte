@@ -1,6 +1,7 @@
 <!-- Settings → Account: change the password, make a new recovery key (the old one stops
-     working), and clear listening history. Both account changes ask for the current password,
-     so nobody at an unlocked PC can take the account over. -->
+     working), sync the library to Relay Online, and clear listening history. Both account
+     changes ask for the current password, so nobody at an unlocked PC can take the account
+     over. -->
 <script lang="ts">
   import { api, isAppError, type LockStatus } from "../../lib/api";
   import Toggle from "../../lib/components/Toggle.svelte";
@@ -13,6 +14,7 @@
   import { recoveryFileText } from "../../lib/recoveryFile";
   import { dialogs } from "../../lib/stores/dialogs.svelte";
   import { history } from "../../lib/stores/history.svelte";
+  import { online } from "../../lib/stores/online.svelte";
   import { session } from "../../lib/stores/session.svelte";
   import { ui } from "../../lib/stores/ui.svelte";
   import SettingRow from "./SettingRow.svelte";
@@ -98,6 +100,27 @@
     } catch (e) {
       console.error("saving the recovery key failed", e);
       keyError = t("auth.recoverySaveFailed");
+    }
+  }
+
+  // ---- library sync ----
+  let syncBusy = $state(false);
+
+  /** On uploads the library right away, so another PC or the web player finds it. */
+  async function setSync(on: boolean) {
+    if (syncBusy) return;
+    syncBusy = true;
+    try {
+      await api.onlineSetSync(on);
+      if (online.status) online.status.syncOn = on;
+      if (on) {
+        await api.onlineSyncNow();
+        ui.toast(t("online.syncDone"), "check");
+      }
+    } catch (e) {
+      showError(t("online.sync"), e);
+    } finally {
+      syncBusy = false;
     }
   }
 
@@ -236,6 +259,15 @@
     {/if}
   </div>
   {/if}
+{/if}
+
+{#if online.status?.username && visible("online.sync", "online.syncDesc")}
+  <h3>{t("online.sync")}</h3>
+  <div class="card">
+    <SettingRow label={t("online.sync")} desc={t("online.syncDesc")}>
+      <Toggle label={t("online.sync")} checked={online.status.syncOn} onchange={setSync} />
+    </SettingRow>
+  </div>
 {/if}
 
 {#if visible("lock.title", "lock.desc")}

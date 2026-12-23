@@ -77,7 +77,7 @@ async function call(path, options = {}) {
     wrong_login: "That username and password don't match.",
     too_many_tries: "Too many wrong tries. Wait 10 minutes, then try again.",
     too_many: "Too many tries. Wait 15 minutes, then try again.",
-    no_sync: "Your library isn't online yet. In Relay on your PC, turn on library sync in Settings → Online, then come back.",
+    no_sync: "Your library isn't online yet. In Relay on your PC, turn on Library sync in Settings → Account, then come back.",
     signed_out: "You've been signed out. Please sign in again.",
   }[code];
   throw Object.assign(new Problem(text ?? "Something went wrong on Relay's server. Try again in a moment."), { code });
