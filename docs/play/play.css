@@ -1,0 +1,413 @@
+@font-face {
+  font-family: "Inter";
+  src: url("../inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --panel: #151517;
+  --raised: #232326;
+  --text-2: rgba(255, 255, 255, 0.66);
+  --line: rgba(255, 255, 255, 0.1);
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: #fff;
+  font:
+    15px/1.45 "Inter",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1,
+h2 {
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+.dim {
+  color: var(--text-2);
+}
+.primary {
+  padding: 12px 20px;
+  border-radius: 11px;
+  background: #ededef;
+  color: #0a0a0b;
+  font-weight: 650;
+}
+.primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.quiet {
+  padding: 8px 12px;
+  border-radius: 9px;
+  color: var(--text-2);
+}
+.quiet:hover {
+  background: var(--raised);
+  color: #fff;
+}
+.field {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: var(--raised);
+  /* Under 16px, iPhones zoom in when a field is tapped. */
+  font-size: 16px;
+}
+.field:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* Signing in */
+.sign {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  grid-template-columns: min(380px, 100% - 40px);
+  gap: 20px;
+  padding: 40px 0;
+}
+.sign h1 {
+  font-size: 32px;
+}
+.sign form,
+.sign label {
+  display: grid;
+  gap: 14px;
+}
+.sign label {
+  gap: 6px;
+  font-weight: 600;
+}
+.sign .keep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 400;
+}
+.sign .keep input {
+  width: 18px;
+  height: 18px;
+  accent-color: #ededef;
+}
+.problem {
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: #3b1a1c;
+}
+.sign small {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.sign a {
+  color: inherit;
+}
+
+/* Library and player */
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(480px, 42vw);
+  min-height: 100dvh;
+}
+.library {
+  padding: 20px clamp(16px, 3vw, 40px) 60px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 26px;
+}
+.bar strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  font-size: 17px;
+}
+.bar .back {
+  margin: 0 auto 0 -12px;
+}
+.bar strong svg {
+  width: 26px;
+}
+.lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 22px 16px;
+  margin-top: 20px;
+}
+.lists button {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  text-align: left;
+}
+.lists .art {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  margin-bottom: 7px;
+  border-radius: 12px;
+}
+.lists b,
+.lists span,
+.song b,
+.song span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lists button:hover b {
+  text-decoration: underline;
+}
+.art {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text-2);
+  object-fit: cover;
+}
+.head {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.head h1 {
+  font-size: clamp(26px, 3.4vw, 38px);
+  overflow-wrap: anywhere;
+}
+.head .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.head .field {
+  margin-top: 4px;
+}
+.songs {
+  margin: 14px -8px 0;
+}
+.song {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 10px;
+  text-align: left;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}
+.song:hover {
+  background: var(--panel);
+}
+.song[aria-current="true"] {
+  background: var(--raised);
+}
+.song:disabled {
+  opacity: 0.45;
+  cursor: default;
+  background: none;
+}
+.song > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.song b {
+  font-weight: 600;
+}
+.song span,
+.song time {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.player {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--raised) transparent;
+  padding: 20px;
+  background: var(--panel);
+}
+/* YouTube asks for its player to stay visible, at least 200 px each way, with nothing on top. */
+.stage {
+  width: 100%;
+  min-width: 200px;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #000;
+}
+.stage iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.idle {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  color: var(--text-2);
+  text-align: center;
+}
+.now {
+  margin: 16px 0 4px;
+}
+.now h2 {
+  margin-bottom: 4px;
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px 0;
+}
+.controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+}
+.controls button:hover {
+  background: var(--raised);
+}
+.controls .play {
+  width: 58px;
+  height: 58px;
+  background: #ededef;
+  color: #0a0a0b;
+}
+.controls .play:hover {
+  background: #fff;
+}
+.controls .small {
+  color: var(--text-2);
+}
+.controls .small[aria-pressed="true"] {
+  background: var(--raised);
+  color: #fff;
+}
+.message {
+  color: var(--text-2);
+  font-size: 13.5px;
+  text-align: center;
+}
+.message a {
+  color: #fff;
+}
+.next {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.next h2 {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+.next .songs {
+  margin-top: 8px;
+}
+
+@media (max-width: 860px) {
+  .shell {
+    display: flex;
+    flex-direction: column;
+  }
+  .player {
+    order: -1;
+    top: 0;
+    z-index: 1;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    padding: 0 0 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .player.empty,
+  .next {
+    display: none;
+  }
+  .stage {
+    max-height: 34dvh;
+  }
+  .now {
+    margin: 10px 16px 0;
+  }
+  .now h2 {
+    font-size: 16px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .controls {
+    margin: 4px 0;
+  }
+  .controls .play {
+    width: 48px;
+    height: 48px;
+  }
+  .message {
+    padding: 0 16px 6px;
+  }
+  .library {
+    width: 100%;
+  }
+  .lists {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  }
+}

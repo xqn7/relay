@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Relay web player</title>
+    <meta name="description" content="Your Relay library in the browser." />
+    <meta name="theme-color" content="#0a0a0b" />
+    <!-- YouTube only plays for pages that say who they are. -->
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <!-- Only this site's own code runs here; the players live in their own frames. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https: blob:; connect-src https://relay.desires-c82.workers.dev; frame-src https://www.youtube-nocookie.com https://w.soundcloud.com; base-uri 'none'; form-action 'none'" />
+    <link rel="icon" href="../img/icon.png" />
+    <link rel="apple-touch-icon" href="../img/icon.png" />
+    <link rel="stylesheet" href="play.css" />
+    <script type="module" src="play.js"></script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>The web player needs JavaScript.</noscript>
+  </body>
+</html>

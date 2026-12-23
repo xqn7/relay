@@ -34,18 +34,45 @@ const CLEANUP_KEY = "maintenance.last_cleanup";
 
 export default {
   async fetch(request, env) {
-    try {
-      return await route(request, env);
-    } catch (e) {
-      if (e instanceof Answer) return e.response;
-      console.error(e);
-      return json({ error: "internal" }, 500);
-    }
+    const web = webHeaders(request, env);
+    if (request.method === "OPTIONS") return new Response(null, { status: web ? 204 : 404, headers: web ?? {} });
+    const response = await answer(request, env);
+    for (const [name, value] of Object.entries(web ?? {})) response.headers.set(name, value);
+    return response;
   },
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(cleanup(env).catch((error) => console.error("scheduled cleanup failed", error)));
   },
 };
+
+async function answer(request, env) {
+  try {
+    return await route(request, env);
+  } catch (e) {
+    if (e instanceof Answer) return e.response;
+    console.error(e);
+    return json({ error: "internal" }, 500);
+  }
+}
+
+/** The web player's address, and all it may use from a browser: signing in and out, and
+ * reading the encrypted library. Every other page and endpoint stays closed to browsers. */
+const WEB_ORIGIN = "https://xqn7.github.io";
+const WEB_PATHS = { "/v1/account/login": "POST", "/v1/account/logout": "POST", "/v1/sync": "GET" };
+
+function webHeaders(request, env) {
+  const method = WEB_PATHS[new URL(request.url).pathname];
+  const asked = request.method === "OPTIONS" ? request.headers.get("access-control-request-method") : request.method;
+  const origin = request.headers.get("origin");
+  if (!method || asked !== method || !origin || origin !== (env.WEB_ORIGIN || WEB_ORIGIN)) return null;
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": method,
+    "access-control-allow-headers": "authorization, content-type",
+    "access-control-max-age": "86400",
+    vary: "origin",
+  };
+}
 
 class Answer extends Error {
   constructor(response) {

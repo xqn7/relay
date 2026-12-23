@@ -110,6 +110,18 @@ console.log("\npassword reset");
   check("the test account is deleted", gone.status === 200);
 }
 
+console.log("\nthe web player");
+{
+  const site = process.env.RELAY_WEB || "https://xqn7.github.io";
+  const ask = (path, method, origin) => fetch(BASE + path, { method: "OPTIONS", headers: { origin, "access-control-request-method": method } });
+  const allowed = async (...a) => (await ask(...a)).headers.get("access-control-allow-origin");
+  check("the site may sign in and read the library", (await allowed("/v1/account/login", "POST", site)) === site && (await allowed("/v1/sync", "GET", site)) === site);
+  check("it may not write the library or touch the account", !(await allowed("/v1/sync", "PUT", site)) && !(await allowed("/v1/account", "DELETE", site)) && !(await allowed("/v1/account/password", "POST", site)));
+  check("other sites get nothing", !(await allowed("/v1/account/login", "POST", "https://evil.example")));
+  const refused = await fetch(BASE + "/v1/sync", { headers: { origin: site } });
+  check("errors can be read by the site too", refused.status === 401 && refused.headers.get("access-control-allow-origin") === site);
+}
+
 console.log("\nfriends and what they play");
 {
   const a = `a${Date.now().toString(36)}`;
