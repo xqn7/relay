@@ -105,6 +105,7 @@ async function sha256(s) {
   const bytes = typeof s === "string" ? new TextEncoder().encode(s) : s;
   return hex(await crypto.subtle.digest("SHA-256", bytes));
 }
+const xorHex = (a, b) => [...a].map((c, i) => (parseInt(c, 16) ^ parseInt(b[i], 16)).toString(16)).join("");
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 /**
@@ -241,10 +242,14 @@ async function register(request, env) {
   const key = authKey(b.authKey);
   if (!name) fail("bad_username");
   if (!key) fail("bad_request");
+  // Without both there is no way back in with the recovery code until Settings makes a new one.
+  const code = authKey(b.recoveryKey);
+  const wrap = authKey(b.recoveryWrap);
+  const recovery = code && wrap ? [await sha256(code), wrap] : [null, null];
   const id = crypto.randomUUID();
   try {
-    await env.DB.prepare("INSERT INTO users(id,username,display,auth_hash,activity_on,created_at) VALUES(?,?,?,?,1,?)")
-      .bind(id, name.username, name.display, await sha256(key), Date.now())
+    await env.DB.prepare("INSERT INTO users(id,username,display,auth_hash,activity_on,created_at,recovery_hash,recovery_wrap) VALUES(?,?,?,?,1,?,?,?)")
+      .bind(id, name.username, name.display, await sha256(key), Date.now(), ...recovery)
       .run();
   } catch (e) {
     if (String(e).includes("UNIQUE")) fail("username_taken", 409);
@@ -300,8 +305,12 @@ async function changePassword(request, env, user) {
   const newKey = authKey(b.newAuthKey);
   if (!oldKey || !newKey) fail("bad_request");
   if ((await sha256(oldKey)) !== user.auth_hash) fail("wrong_login", 401);
+  // The library's key changes with the password. Its wrapped copy is an XOR with a mask only
+  // the recovery code gives, so the old and new key XORed together carry it over, code unseen.
+  const delta = authKey(b.wrapDelta);
+  const wrap = delta && user.recovery_wrap ? xorHex(user.recovery_wrap, delta) : user.recovery_wrap;
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET auth_hash=? WHERE id=?").bind(await sha256(newKey), user.id),
+    env.DB.prepare("UPDATE users SET auth_hash=?, recovery_wrap=? WHERE id=?").bind(await sha256(newKey), wrap, user.id),
     env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND token_hash<>?").bind(user.id, user.tokenHash),
   ]);
   return json({ ok: true });
@@ -322,7 +331,7 @@ async function resetPassword(request, env) {
   if (!user || !user.recovery_hash) fail("wrong_code", 401);
   const now = Date.now();
   if (user.locked_until > now) fail("too_many_tries", 429);
-  if (code !== user.recovery_hash) {
+  if ((await sha256(code)) !== user.recovery_hash) {
     const failed = user.failed_logins + 1;
     const locked = failed >= LOCK_AFTER ? now + LOCK_MS : 0;
     await env.DB.prepare("UPDATE users SET failed_logins=?, locked_until=? WHERE id=?").bind(locked ? 0 : failed, locked, user.id).run();
@@ -330,7 +339,7 @@ async function resetPassword(request, env) {
   }
   await env.DB.batch([
     env.DB.prepare("UPDATE users SET auth_hash=?, recovery_hash=?, recovery_wrap=?, failed_logins=0, locked_until=0 WHERE id=?")
-      .bind(await sha256(key), newCode, wrap, user.id),
+      .bind(await sha256(key), await sha256(newCode), wrap, user.id),
     // A new password signs every other PC out.
     env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id),
   ]);

@@ -165,6 +165,23 @@ pub async fn sign_in(state: St<'_>, name: String, password: String, keep: bool) 
     }
 }
 
+/// The synced library after a reset, as the id of its account; None when there is none, or it
+/// was saved under a key the recovery code doesn't open. A shaky connection gets a few tries.
+async fn pull_after_reset(state: &AppState, token: &str, key: &[u8; 32]) -> AppResult<Option<String>> {
+    let mut tries = 0;
+    loop {
+        match online::pull_library(state, token, key).await {
+            Ok(id) => return Ok(Some(id)),
+            Err(e) if matches!(e.code, "no_sync" | "bad_file") => return Ok(None),
+            Err(e) if tries == 3 => return Err(e),
+            Err(_) => {
+                tries += 1;
+                tokio::time::sleep(std::time::Duration::from_secs(tries)).await;
+            }
+        }
+    }
+}
+
 /// A forgotten password: the name, the recovery code and a new password. The code is spent
 /// by this — a fresh one comes back and has to be saved again. When the account is in the
 /// cloud, the reset runs through it (from any PC, even one that never saw this account),
@@ -235,14 +252,24 @@ pub async fn reset_password(state: St<'_>, name: String, recovery_key: String, n
             if !cloud {
                 return Err(AppError::new("no_account", ""));
             }
-            match old_key {
-                Some(old_key) => {
-                    let id = online::pull_library(state.inner(), &token, &old_key).await?;
+            // The server has taken the new password and spent the old code by now, so this has
+            // to end with an account and the fresh code, whatever is (or isn't) synced.
+            let library = match old_key {
+                Some(old_key) => pull_after_reset(state.inner(), &token, &old_key).await?,
+                None => None,
+            };
+            match library {
+                Some(id) => {
                     accounts::set_password(&db, &id, &new_password)?;
                     accounts::set_recovery_key(&db, &id, &new_code)?;
                     accounts::remember_signed_in(&db, &id)?;
                     online::adopt(state.inner(), &id, &shown, &token, &key)?;
-                    online::sync_soon(state.inner(), &id);
+                    // The synced copy still has the old password's key: replace it now, or no
+                    // other PC could open it.
+                    online::set_sync(&state.db, &id, true)?;
+                    if online::upload(state.inner(), &id).await.is_err() {
+                        online::sync_soon(state.inner(), &id);
+                    }
                     blocking(move || accounts::by_id(&db, &id))
                         .await
                         .map_err(|e| AppError::new("internal", e.to_string()))?

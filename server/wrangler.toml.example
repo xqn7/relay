@@ -24,6 +24,14 @@ id = "YOUR_KV_NAMESPACE_ID"
 name = "ROOMS"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "EVENTS"
+class_name = "Events"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Events"]

@@ -76,6 +76,40 @@ console.log("\naccounts");
   check("the right key logs in", again.status === 200 && typeof again.value?.token === "string");
 }
 
+console.log("\npassword reset");
+{
+  const name = `r${Date.now().toString(36)}`;
+  const hex64 = (c) => c.repeat(64);
+  const reset = (code, key, next, wrap) =>
+    call("/v1/account/reset", { method: "POST", body: { username: name, recoveryKey: hex64(code), newAuthKey: authKey(key), newRecoveryKey: hex64(next), recoveryWrap: hex64(wrap) } });
+  const login = (key) => call("/v1/account/login", { method: "POST", body: { username: name, authKey: authKey(key) } });
+
+  const made = await call("/v1/account/register", { method: "POST", body: { username: name, authKey: authKey("first"), recoveryKey: hex64("a"), recoveryWrap: hex64("1") } });
+  check("registering with a recovery code works", made.status === 200, JSON.stringify(made.value));
+  check("a wrong code is refused", (await reset("b", "x", "c", "2")).status === 401);
+
+  const one = await reset("a", "second", "b", "2");
+  check("the code from sign-up resets the password", one.status === 200, JSON.stringify(one.value));
+  check("the wrapped library key comes back", one.value?.oldWrap === hex64("1"), JSON.stringify(one.value));
+  check("the old password is out, the new one is in", (await login("first")).status === 401 && (await login("second")).status === 200);
+  check("other PCs are signed out", (await call("/v1/account", { token: made.value.token })).status === 401);
+  check("a used code is spent", (await reset("a", "x", "c", "3")).status === 401);
+
+  const two = await reset("b", "third", "c", "3");
+  check("the code a reset gave works for the next one", two.status === 200 && two.value?.oldWrap === hex64("2"), JSON.stringify(two.value));
+
+  // Settings: a new code, then a new password. The wrapped key moves on with the password.
+  const token = two.value?.token ?? made.value.token;
+  const renewed = await call("/v1/account/recovery", { method: "PUT", token, body: { recoveryKey: hex64("d"), recoveryWrap: hex64("4") } });
+  const three = await reset("d", "fourth", "e", "4");
+  check("a code made in Settings resets the password", renewed.status === 200 && three.status === 200, JSON.stringify([renewed.value, three.value]));
+  const changed = await call("/v1/account/password", { method: "POST", token: three.value?.token, body: { oldAuthKey: authKey("fourth"), newAuthKey: authKey("fifth"), wrapDelta: hex64("1") } });
+  const four = await reset("e", "sixth", "f", "6");
+  check("the wrapped key follows a changed password", changed.status === 200 && four.value?.oldWrap === hex64("5"), JSON.stringify([changed.value, four.value]));
+  const gone = await call("/v1/account", { method: "DELETE", token: four.value?.token });
+  check("the test account is deleted", gone.status === 200);
+}
+
 console.log("\nfriends and what they play");
 {
   const a = `a${Date.now().toString(36)}`;

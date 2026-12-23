@@ -446,25 +446,17 @@ fn code_key(code: &str) -> String {
 /// key XORed with a key made from the recovery code. Only someone with the code gets the
 /// library back after a password reset.
 fn wrap_key(name: &str, code: &str, sync: &[u8; 32]) -> [u8; 32] {
-    let mask = derive(name, code, "recovery").expect("recovery key derivation");
-    let mut out = [0u8; 32];
-    for (i, (a, b)) in out.iter_mut().zip(sync.iter().zip(mask.iter())) {
-        *i = a ^ b;
-    }
-    out
+    xor(sync, &derive(name, code, "recovery").expect("recovery key derivation"))
+}
+
+fn xor(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
+    std::array::from_fn(|i| a[i] ^ b[i])
 }
 
 /// The reverse: the sync key, back out of the wrap with the code it was hidden with.
 fn unwrap_key(name: &str, code: &str, wrap: &[u8]) -> Option<[u8; 32]> {
     let mask = derive(name, code, "recovery").ok()?;
-    if wrap.len() != 32 {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, (w, m)) in out.iter_mut().zip(wrap.iter().zip(mask.iter())) {
-        *i = w ^ m;
-    }
-    Some(out)
+    Some(xor(wrap.try_into().ok()?, &mask))
 }
 
 /// Resets the password with the recovery code, on the server, from any PC. Returns the
@@ -528,9 +520,9 @@ pub async fn delete_account(state: &AppState, account: &str) -> AppResult<()> {
 /// After the local password changed: the online keys follow, and the library is re-encrypted.
 pub async fn change_password(state: &Arc<AppState>, account: &str, old: &str, new: &str) -> AppResult<()> {
     let Some(name) = username(&state.db, account) else { return Ok(()) };
-    let (old_auth, _) = keys(&name, old).await?;
+    let (old_auth, old_key) = keys(&name, old).await?;
     let (new_auth, new_key) = keys(&name, new).await?;
-    call_as(state, account, Method::POST, "/v1/account/password", Some(json!({ "oldAuthKey": old_auth, "newAuthKey": new_auth }))).await?;
+    call_as(state, account, Method::POST, "/v1/account/password", Some(json!({ "oldAuthKey": old_auth, "newAuthKey": new_auth, "wrapDelta": hex(&xor(&old_key, &new_key)) }))).await?;
     crate::secrets::set(&key_name(account), &hex(&new_key))?;
     sync_soon(state, account);
     Ok(())
@@ -1114,6 +1106,18 @@ mod tests {
         assert_eq!(open(&key, &blob).unwrap(), b"{\"library\":1}");
         let wrong = sync_key("xqn7", "password2").unwrap();
         assert_eq!(open(&wrong, &blob).unwrap_err().code, "bad_file");
+    }
+
+    #[test]
+    fn the_recovery_code_opens_the_library_key_also_after_a_password_change() {
+        let (old, new) = (sync_key("xqn7", "password1").unwrap(), sync_key("xqn7", "password2").unwrap());
+        let wrap = wrap_key("xqn7", "ABCD-1234", &old);
+        assert_eq!(unwrap_key("xqn7", "ABCD-1234", &wrap), Some(old));
+        assert_ne!(unwrap_key("xqn7", "ABCD-1235", &wrap), Some(old));
+        assert_eq!(unwrap_key("xqn7", "ABCD-1234", &wrap[..31]), None);
+        // What the server does with the difference of the two keys.
+        let moved = xor(&wrap, &xor(&old, &new));
+        assert_eq!(unwrap_key("xqn7", "ABCD-1234", &moved), Some(new));
     }
 
     #[test]
