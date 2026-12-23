@@ -107,8 +107,12 @@
     const theme = settings.values.theme;
     const root = document.documentElement;
     root.dataset.theme = theme === "light" || (theme === "system" && prefersLight) ? "light" : "dark";
+    root.toggleAttribute("data-black", theme === "black");
     root.dataset.palette = settings.values.colorPalette;
-    return () => delete root.dataset.theme;
+    return () => {
+      delete root.dataset.theme;
+      root.removeAttribute("data-black");
+    };
   });
 
   // Lyrics follow the current song (and load once the connection is back).
@@ -154,7 +158,7 @@
   {#key ui.entry.key}
     <div class="page" in:fly={{ x: 14 * ui.direction, duration: 180, delay: 60 }} out:fade={{ duration: 80 }}>
       {#if ui.route.name === "home"}
-        <Home />
+        {#if !settings.values.emptyHome}<Home />{/if}
       {:else if ui.route.name === "library"}
         <Library tab={ui.route.tab} />
       {:else if ui.route.name === "playlist"}

@@ -346,16 +346,20 @@ pub fn setting_set(state: St, scope: String, key: String, value: Value) -> AppRe
 
 #[tauri::command]
 pub async fn search(state: St<'_>, source: String, query: String, kind: SearchKind) -> AppResult<SearchResults> {
+    search_in(state.inner(), &source, &query, kind).await
+}
+
+pub(crate) async fn search_in(state: &Arc<AppState>, source: &str, query: &str, kind: SearchKind) -> AppResult<SearchResults> {
     let query = query.trim().to_string();
     if query.is_empty() || query.chars().count() > 200 {
         return Err(AppError::new("invalid_input", "bad query"));
     }
     // Offline, a search would only sit through the library's retries; say so at once.
-    if !crate::network::ensure_online(state.inner()).await {
+    if !crate::network::ensure_online(state).await {
         return Err(AppError::new("offline", "no internet connection"));
     }
     let search = async {
-        match source.as_str() {
+        match source {
             YOUTUBE => state.yt.search(&query, kind).await,
             SOUNDCLOUD => state.sc.search(&query, kind).await,
             _ => Err(AppError::new("invalid_input", "unknown source")),
@@ -364,7 +368,7 @@ pub async fn search(state: St<'_>, source: String, query: String, kind: SearchKi
     // rustypipe retries failed requests with backoff, which can add up to minutes.
     let result = tokio::time::timeout(SEARCH_TIMEOUT, search).await.unwrap_or_else(|_| Err(AppError::new("timeout", "search took too long")));
     if let Err(e) = &result {
-        crate::network::suspect(state.inner(), e.code);
+        crate::network::suspect(state, e.code);
     }
     result
 }

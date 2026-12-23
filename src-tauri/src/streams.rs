@@ -59,8 +59,44 @@ impl Buffer {
     fn touch(&self) {
         *self.last_used.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
     }
-    fn path(&self) -> PathBuf {
+    pub fn path(&self) -> PathBuf {
         self.path.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// The song's size in bytes, waiting until it's known (some streams only say at the end).
+    pub async fn total(&self) -> AppResult<u64> {
+        self.wait_for(|p| p.total).await
+    }
+
+    /// Bytes `start..=end`, or as many of them as are there, waiting for the first.
+    pub async fn read(&self, start: u64, end: u64) -> AppResult<Vec<u8>> {
+        self.touch();
+        let written = self.wait_for(|p| (p.written > start || p.done).then_some(p.written)).await?;
+        if written <= start {
+            return Ok(Vec::new());
+        }
+        Ok(read_range(&self.path(), start, end.min(written - 1))?)
+    }
+
+    async fn wait_for<T>(&self, ready: impl Fn(&Progress) -> Option<T>) -> AppResult<T> {
+        let mut rx = self.progress.subscribe();
+        let wait = async {
+            loop {
+                {
+                    let p = rx.borrow_and_update();
+                    if let Some(found) = ready(&p) {
+                        return Ok(found);
+                    }
+                    if let Some(e) = &p.failed {
+                        return Err(e.clone());
+                    }
+                }
+                if rx.changed().await.is_err() {
+                    return Err(AppError::new("internal", "download stopped"));
+                }
+            }
+        };
+        tokio::time::timeout(SERVE_WAIT, wait).await.unwrap_or_else(|_| Err(AppError::new("timeout", "stream too slow")))
     }
 
     /// Waits until the whole song is on disk.
@@ -621,7 +657,7 @@ fn range_not_satisfiable(total: u64) -> Response<Vec<u8>> {
         .expect("valid response")
 }
 
-fn read_range(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
+pub fn read_range(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
     let mut f = std::fs::File::open(path)?;
     f.seek(SeekFrom::Start(start))?;
     let mut body = vec![0u8; (end - start + 1) as usize];

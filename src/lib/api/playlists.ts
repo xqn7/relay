@@ -7,6 +7,8 @@ export const playlists = {
   playlistGet: (id: string) => invoke<PlaylistDetail>("playlist_get", { id }),
   playlistCreate: (name: string, folderId: string | null = null, tracks: Track[] = []) =>
     invoke<string>("playlist_create", { name, folderId, tracks: tracks.map(plain) }),
+  playlistCoverSet: (id: string, bytes: Uint8Array) => invoke<void>("playlist_cover_set", bytes, { headers: { playlist: id } }),
+  playlistCoverClear: (id: string) => invoke<void>("playlist_cover_clear", { id }),
   playlistRename: (id: string, name: string) => invoke<void>("playlist_rename", { id, name }),
   playlistSetFolder: (id: string, folderId: string | null) => invoke<void>("playlist_set_folder", { id, folderId }),
   playlistDelete: (id: string) => invoke<void>("playlist_delete", { id }),

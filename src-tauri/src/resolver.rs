@@ -167,7 +167,9 @@ impl Drop for InFlight {
 async fn native_stream(state: &AppState, track: &Track, quality: Quality, fresh: bool) -> AppResult<ResolvedStream> {
     let flight = InFlight::new(&track.id);
     let _turn = flight.lock.lock().await;
-    if !fresh {
+    // Remembered links are of the usual format, so a phone's own format goes past them.
+    let remember = quality != Quality::Phone;
+    if !fresh && remember {
         if let Some(s) = cached_stream(state, &track.id)? {
             return Ok(s);
         }
@@ -177,7 +179,9 @@ async fn native_stream(state: &AppState, track: &Track, quality: Quality, fresh:
         SOUNDCLOUD => state.sc.resolve(track, quality).await,
         _ => Err(AppError::new("invalid_input", "unknown source")),
     }?;
-    store_stream(state, &track.id, &result)?;
+    if remember {
+        store_stream(state, &track.id, &result)?;
+    }
     Ok(result)
 }
 

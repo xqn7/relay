@@ -529,3 +529,19 @@ export interface UpdateInfo {
   version: string;
   notes: string;
 }
+
+/** The phone remote as Settings shows it. */
+export interface RemoteStatus {
+  on: boolean;
+  /** "192.168.1.5:47800", the likeliest first. */
+  addresses: string[];
+  phones: { id: string; name: string; added: number }[];
+}
+
+/** A one-time code that connects one phone. */
+export interface RemoteCode {
+  code: string;
+  expiresInMs: number;
+  /** Rows of "1" (dark) and "0". */
+  qr: string[];
+}

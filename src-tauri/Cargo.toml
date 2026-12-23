@@ -38,6 +38,11 @@ tauri-plugin-dialog = "2"
 minisign-verify = "0.2"
 # Reads and writes tags and embedded covers for every supported audio format.
 lofty = "0.25"
+# The phone remote's web server (hyper already comes with reqwest) and its QR code.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+qrcodegen = "1.8"
 # Event-based watching of the Local music folder, no polling.
 notify = "8"
 

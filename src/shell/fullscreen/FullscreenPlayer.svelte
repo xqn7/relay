@@ -70,7 +70,7 @@
 
   <div class="body">
     <section class="now">
-      <div class="art" class:breathing={player.playing}>
+      <div class="art {settings.values.coverStyle}" class:breathing={player.playing}>
         {#if player.markers}<RangePanel docked />{/if}
         {#each [cover] as shown (shown)}
           {@const url = artUrl(shown)}
@@ -180,6 +180,10 @@
     padding: 0 12px;
   }
   .body {
+    /* The cover gives way on short windows, so the controls under it always fit: this is the
+       window's height minus everything else in the column. */
+    --gap: 18px;
+    --art: calc(100vh - 402px);
     position: relative;
     z-index: 1;
     display: grid;
@@ -192,16 +196,18 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 22px;
+    gap: var(--gap);
     min-width: 0;
-    max-width: 480px;
-    justify-self: end;
+    max-width: clamp(320px, var(--art), 370px);
+    justify-self: center;
     width: 100%;
   }
   .art {
     position: relative;
     display: grid;
-    width: 100%;
+    flex: none;
+    align-self: center;
+    width: min(100%, var(--art), 350px);
     aspect-ratio: 1;
   }
   .art-cell {
@@ -211,12 +217,13 @@
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
   }
   .art-cell img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
   /* While music plays, the cover breathes: a very slow, small zoom inside its frame. */
-  .breathing .art-cell img {
+  .breathing:not(.spin) .art-cell img {
     animation: breathe 7s ease-in-out infinite alternate;
   }
   @keyframes breathe {
@@ -224,8 +231,24 @@
       transform: scale(1.025);
     }
   }
-  :global(html[data-quality="low"]) .breathing .art-cell img {
+  :global(html[data-quality="low"]) .breathing:not(.spin) .art-cell img {
     animation: none;
+  }
+  .round .art-cell,
+  .spin .art-cell {
+    border-radius: 50%;
+  }
+  /* Like a record: pausing the song stops it where it is, playing carries on from there. */
+  .spin .art-cell img {
+    animation: spin 24s linear infinite paused;
+  }
+  .spin.breathing .art-cell img {
+    animation-play-state: running;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .art-empty {
     display: grid;
@@ -246,13 +269,13 @@
   }
   h1 {
     margin: 0;
-    font-size: var(--fs-2xl);
+    font-size: var(--fs-xl);
     font-weight: 700;
     letter-spacing: -0.01em;
   }
   .meta p {
     margin: 4px 0 0;
-    font-size: var(--fs-lg);
+    font-size: var(--fs-md);
     color: var(--text-2);
   }
   .artist {
@@ -291,8 +314,8 @@
   .play {
     display: grid;
     place-items: center;
-    width: 56px;
-    height: 56px;
+    width: 48px;
+    height: 48px;
     border: 0;
     border-radius: 50%;
     background: var(--accent);
@@ -326,9 +349,20 @@
     display: flex;
     align-items: center;
     gap: var(--s2);
-    width: min(260px, 100%);
+    width: min(220px, 100%);
     margin: var(--s4) auto 0;
     color: var(--text-2);
+  }
+  @media (max-height: 881px) {
+    .body {
+      --gap: 14px;
+      --art: calc(100vh - 342px);
+      padding-top: 56px;
+      padding-bottom: 24px;
+    }
+    .volume {
+      margin-top: 0;
+    }
   }
   .volume :global(.slider) {
     flex: 1;

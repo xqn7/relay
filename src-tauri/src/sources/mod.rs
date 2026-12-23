@@ -365,6 +365,10 @@ pub enum SearchKind {
 pub enum Quality {
     Best,
     DataSaver,
+    /// AAC where there is one: phones that can't play WebM get it without converting. Only the
+    /// phone remote asks for it, never a setting.
+    #[serde(skip)]
+    Phone,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]

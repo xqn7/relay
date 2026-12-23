@@ -262,6 +262,14 @@ CREATE TABLE backgrounds(
 "#, r#"
 ALTER TABLE accounts ADD COLUMN lock_hash TEXT;
 ALTER TABLE accounts ADD COLUMN lock_hello INTEGER NOT NULL DEFAULT 0;
+"#, r#"
+CREATE TABLE playlist_covers(
+    playlist_id TEXT PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    version TEXT NOT NULL,
+    image TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 "#];
 
 impl Db {

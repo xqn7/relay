@@ -16,6 +16,7 @@
   import StoragePage from "./StoragePage.svelte";
   import AboutPage from "./AboutPage.svelte";
   import DiscordPage from "./DiscordPage.svelte";
+  import PhonePage from "./PhonePage.svelte";
   import MiniPlayerPage from "./MiniPlayerPage.svelte";
   import StartupPage from "./StartupPage.svelte";
   import YouTubePage from "./YouTubePage.svelte";
@@ -98,6 +99,7 @@
         <h2>{t(current.label)}</h2>
         {#if current.id === "playback"}<p>{t("settings.sub.playback")}</p>{/if}
         {#if current.id === "appearance"}<p>{t("settings.sub.appearance")}</p>{/if}
+        {#if current.id === "phone"}<p>{t("settings.sub.phone")}</p>{/if}
         {#if current.id === "docs"}<p>{t("settings.sub.docs")}</p>{/if}
       </div>
       <IconButton icon="close" label={t("settings.close")} onclick={() => (ui.settingsOpen = false)} />
@@ -117,6 +119,8 @@
         <YouTubePage {visible} />
       {:else if current.id === "discord"}
         <DiscordPage {visible} />
+      {:else if current.id === "phone"}
+        <PhonePage />
       {:else if current.id === "startup"}
         <StartupPage {visible} />
       {:else if current.id === "about"}

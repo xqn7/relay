@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relay: a music player for Windows</title>
+    <meta name="description" content="YouTube Music, SoundCloud and your own files in one queue. Free and open source, for Windows 10 and 11." />
+    <meta name="theme-color" content="#0a0a0b" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://xqn7.github.io/relay/" />
+    <meta property="og:title" content="Relay: a music player for Windows" />
+    <meta property="og:description" content="YouTube Music, SoundCloud and your own files in one queue. Free and open source." />
+    <meta property="og:image" content="https://xqn7.github.io/relay/img/share.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://xqn7.github.io/relay/" />
+    <link rel="icon" href="img/icon.png" />
+    <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- Songs, artists and covers in the pictures are made up; the app in them is real. -->
+    <style>
+      @font-face {
+        font-family: "Inter";
+        src: url("inter.woff2") format("woff2");
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      /* Registered so the page's colors blend from song to song, like Relay's backdrop. */
+      @property --c1 {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #8a3018;
+      }
+      @property --c2 {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #6e1616;
+      }
+      :root {
+        color-scheme: dark;
+        --bg: #0a0a0b;
+        --text: #fff;
+        --text-2: rgba(255, 255, 255, 0.68);
+        --line: rgba(255, 255, 255, 0.12);
+        --c1: #8a3018;
+        --c2: #6e1616;
+        transition:
+          --c1 700ms ease,
+          --c2 700ms ease;
+      }
+      :root[data-song="tide"] {
+        --c1: #14587a;
+        --c2: #17605f;
+      }
+      :root[data-song="violet"] {
+        --c1: #4b2b8c;
+        --c2: #6b3a8f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          17px/1.6 "Inter",
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        width: min(1160px, 100% - 48px);
+        margin-inline: auto;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 3px;
+      }
+      :focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 3px;
+      }
+      h1,
+      h2 {
+        margin: 0;
+        line-height: 1.06;
+        letter-spacing: -0.035em;
+        text-wrap: balance;
+      }
+      h2 {
+        font-size: clamp(30px, 4.2vw, 46px);
+        font-weight: 700;
+      }
+      p {
+        margin: 0;
+        color: var(--text-2);
+        text-wrap: pretty;
+      }
+      img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+
+      .top {
+        position: relative;
+        isolation: isolate;
+        overflow: clip;
+      }
+      .top::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background:
+          radial-gradient(60% 60% at 8% 12%, var(--c1), transparent 72%),
+          radial-gradient(55% 62% at 96% 56%, var(--c2), transparent 72%);
+        opacity: 0.75;
+        mask-image: linear-gradient(#000 55%, transparent);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        padding: 22px 0;
+        font-size: 15px;
+      }
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-right: auto;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        text-decoration: none;
+      }
+      .logo svg {
+        width: 30px;
+      }
+      header a:not(.logo) {
+        color: var(--text-2);
+        text-decoration: none;
+      }
+      header a:hover {
+        color: #fff;
+      }
+
+      .intro {
+        display: grid;
+        grid-template-columns: 1.35fr 1fr;
+        align-items: end;
+        gap: 32px 64px;
+        padding: 64px 0 52px;
+      }
+      h1 {
+        font-size: clamp(44px, 7.2vw, 88px);
+        font-weight: 750;
+      }
+      .intro p {
+        font-size: 19px;
+      }
+      .button {
+        display: inline-block;
+        margin-top: 24px;
+        padding: 14px 24px;
+        border-radius: 12px;
+        background: #ededef;
+        color: #0a0a0b;
+        font-weight: 650;
+        text-decoration: none;
+      }
+      .button:hover {
+        background: #fff;
+      }
+      .intro .small {
+        margin-top: 12px;
+        font-size: 14px;
+      }
+
+      .shot {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        overflow: hidden;
+        background: #0a0a0b;
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+      }
+      .stage {
+        display: grid;
+      }
+      .stage img {
+        grid-area: 1 / 1;
+        width: 100%;
+        opacity: 0;
+        transition: opacity 700ms ease;
+      }
+      :root[data-song="low"] .stage .low,
+      :root[data-song="tide"] .stage .tide,
+      :root[data-song="violet"] .stage .violet {
+        opacity: 1;
+      }
+      .songs {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        padding: 22px 0 0;
+      }
+      .songs p {
+        margin-right: auto;
+        font-size: 15px;
+      }
+      .songs button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 16px 6px 6px;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--text-2);
+        font: 600 14px/1.2 inherit;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .songs button:hover {
+        color: #fff;
+        background: rgba(255, 255, 255, 0.11);
+      }
+      .songs button[aria-pressed="true"] {
+        color: #fff;
+        border-color: rgba(255, 255, 255, 0.5);
+      }
+      .songs img {
+        width: 36px;
+        height: 36px;
+        border-radius: 8px;
+      }
+
+      section {
+        padding: 120px 0 0;
+      }
+      .import-text {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px 64px;
+        margin-bottom: 44px;
+      }
+      .phone {
+        display: grid;
+        grid-template-columns: 300px 1fr;
+        align-items: center;
+        gap: 48px 96px;
+      }
+      .phone .shot {
+        border-radius: 34px;
+        border-width: 6px;
+        border-color: #26262a;
+      }
+      .phone h2 + p {
+        margin: 20px 0 28px;
+        max-width: 34em;
+      }
+      dl {
+        margin: 0;
+      }
+      dt {
+        font-weight: 650;
+      }
+      dd {
+        margin: 2px 0 0;
+        color: var(--text-2);
+      }
+      .modes > div {
+        padding: 16px 0;
+        border-top: 1px solid var(--line);
+        max-width: 34em;
+      }
+
+      .more {
+        columns: 2;
+        column-gap: 64px;
+        margin-top: 40px;
+      }
+      .more > div {
+        break-inside: avoid;
+        padding: 18px 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .get {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 32px 64px;
+        align-items: start;
+      }
+      .get ol {
+        margin: 0;
+        padding-left: 1.3em;
+        color: var(--text-2);
+      }
+      .get li {
+        padding: 0 0 16px 6px;
+      }
+      .get li b {
+        color: #fff;
+        font-weight: 650;
+      }
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 28px;
+        margin-top: 120px;
+        padding: 28px 0 44px;
+        border-top: 1px solid var(--line);
+        color: var(--text-2);
+        font-size: 14px;
+      }
+      footer span {
+        margin-right: auto;
+      }
+
+      @media (max-width: 800px) {
+        .wrap {
+          width: calc(100% - 36px);
+        }
+        header {
+          gap: 20px;
+        }
+        .intro {
+          padding: 36px 0 40px;
+        }
+        .intro,
+        .import-text,
+        .phone,
+        .get {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .phone .shot {
+          width: min(270px, 78%);
+        }
+        .phone > div:last-child {
+          order: -1;
+        }
+        .more {
+          columns: 1;
+        }
+        .songs p {
+          width: 100%;
+        }
+        section {
+          padding-top: 88px;
+        }
+        footer {
+          margin-top: 88px;
+        }
+        footer span {
+          width: 100%;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        :root,
+        .stage img {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top">
+      <div class="wrap">
+        <header>
+          <a class="logo" href="./">
+            <svg viewBox="12 28 76 60" aria-hidden="true">
+              <path d="M24 58a26 26 0 0 1 52 0z" fill="#fff" />
+              <rect x="14" y="64" width="72" height="7" rx="3.5" fill="#fff" fill-opacity=".44" />
+              <rect x="31" y="77" width="38" height="7" rx="3.5" fill="#fff" fill-opacity=".22" />
+            </svg>
+            Relay
+          </a>
+          <a href="#install">Install</a>
+          <a href="https://github.com/xqn7/relay">GitHub</a>
+        </header>
+
+        <div class="intro">
+          <h1>All your music in one player.</h1>
+          <div>
+            <p>Relay plays YouTube Music, SoundCloud and your own files from a single queue on your Windows PC.</p>
+            <a class="button" href="https://github.com/xqn7/relay/releases/latest">Download for Windows</a>
+            <p class="small">Free and open source. Windows 10 and 11.</p>
+          </div>
+        </div>
+
+        <div class="shot stage">
+          <img class="low" src="img/lyrics-low.webp" width="2000" height="1250" alt="Relay's lyrics view: a round cover with the player controls on the left, lyrics following the song on the right" />
+          <img class="tide" src="img/lyrics-tide.webp" width="2000" height="1250" alt="" loading="lazy" />
+          <img class="violet" src="img/lyrics-violet.webp" width="2000" height="1250" alt="" loading="lazy" />
+        </div>
+        <div class="songs" role="group" aria-label="Choose a song">
+          <p>Relay takes its colors from the cover. Pick a song and this page does too.</p>
+          <button type="button" data-pick="low" aria-pressed="true"><img src="img/cover-low.svg" alt="" />Low Sun</button>
+          <button type="button" data-pick="tide" aria-pressed="false"><img src="img/cover-tide.svg" alt="" />Tide Tables</button>
+          <button type="button" data-pick="violet" aria-pressed="false"><img src="img/cover-violet.svg" alt="" />Ultraviolet Hour</button>
+        </div>
+      </div>
+    </div>
+
+    <main class="wrap">
+      <section>
+        <div class="import-text">
+          <h2>Bring your playlists with you</h2>
+          <p>
+            Paste a playlist link from Spotify, Apple Music, Deezer, YouTube or SoundCloud. Relay finds each song on YouTube Music or SoundCloud, tells you
+            about any it couldn't match, and lets you fix those one by one.
+          </p>
+        </div>
+        <div class="shot">
+          <img src="img/playlist.webp" width="2000" height="1250" loading="lazy" alt="A playlist in Relay with songs from YouTube Music and SoundCloud side by side" />
+        </div>
+      </section>
+
+      <section class="phone">
+        <div class="shot"><img src="img/phone.webp" width="780" height="1600" loading="lazy" alt="Relay on a phone, with a switch between playing on the PC and on the phone" /></div>
+        <div>
+          <h2>Pick up your phone, keep the music</h2>
+          <p>Scan a code in Relay's settings and your player opens in the phone's browser. There is no app to install, and it stays on your home Wi-Fi.</p>
+          <dl class="modes">
+            <div>
+              <dt>Play on PC</dt>
+              <dd>The phone is a remote: skip, search, change the volume and pick a playlist from the couch.</dd>
+            </div>
+            <div>
+              <dt>Play on this phone</dt>
+              <dd>The sound moves to your phone at the same spot in the song. The PC needs to stay on.</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section>
+        <h2>Also in there</h2>
+        <dl class="more">
+          <div>
+            <dt>Lyrics that follow the song</dt>
+            <dd>Line by line, with translation if you want it, or floating on your desktop.</dd>
+          </div>
+          <div>
+            <dt>Music without internet</dt>
+            <dd>Save playlists and songs to your PC and play them offline.</dd>
+          </div>
+          <div>
+            <dt>Your sound</dt>
+            <dd>Gapless playback, crossfade, a 10-band equalizer, speed, pitch and even loudness between songs.</dd>
+          </div>
+          <div>
+            <dt>Your own files</dt>
+            <dd>Drag in music or videos. Relay copies them and never changes the originals.</dd>
+          </div>
+          <div>
+            <dt>Mini player and media keys</dt>
+            <dd>A small floating player for when you're doing something else.</dd>
+          </div>
+          <div>
+            <dt>Your look</dt>
+            <dd>Light, dark or true black, covers that spin like a record, and snow in winter if you like.</dd>
+          </div>
+          <div>
+            <dt>Friends, if you want them</dt>
+            <dd>See what friends play, share playlists and listen together. You can also use Relay without any of it.</dd>
+          </div>
+          <div>
+            <dt>Backups</dt>
+            <dd>Your library saves itself to a folder you choose, ready for a new PC.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="get" id="install">
+        <div>
+          <h2>Install Relay</h2>
+          <a class="button" href="https://github.com/xqn7/relay/releases/latest">Download for Windows</a>
+        </div>
+        <ol>
+          <li><b>Get the installer.</b> On the download page, choose the file that ends in <b>setup.exe</b>.</li>
+          <li>
+            <b>Run it.</b> Windows may show a blue warning, because the installer isn't signed with a paid certificate. Choose More info, then Run anyway. You
+            don't need admin rights.
+          </li>
+          <li>
+            <b>Give it a few minutes.</b> On first start Relay downloads two helper programs, about 140 MB together. You can already play music meanwhile.
+          </li>
+        </ol>
+      </section>
+
+      <footer>
+        <span>Relay is free software under the GPL-3.0 license or later.<br />It isn't made by or connected to YouTube, SoundCloud, Spotify, Apple or Deezer.</span>
+        <a href="https://github.com/xqn7/relay">Source code</a>
+        <a href="https://github.com/xqn7/relay/releases">All versions</a>
+        <a href="https://github.com/xqn7/relay/issues">Report a problem</a>
+      </footer>
+    </main>
+
+    <script>
+      const root = document.documentElement;
+      const picks = document.querySelectorAll("[data-pick]");
+      root.dataset.song = "low";
+      for (const b of picks) {
+        b.onclick = () => {
+          root.dataset.song = b.dataset.pick;
+          for (const x of picks) x.setAttribute("aria-pressed", String(x === b));
+        };
+      }
+    </script>
+    <noscript
+      ><style>
+        .stage .low {
+          opacity: 1;
+        }
+        .songs {
+          display: none;
+        }
+      </style></noscript
+    >
+  </body>
+</html>

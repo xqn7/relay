@@ -11,8 +11,9 @@
   import type { Key } from "../../lib/i18n/en";
   import { t } from "../../lib/i18n/index.svelte";
   import { lyrics } from "../../lib/stores/lyrics.svelte";
+  import { SEASONALS } from "../../lib/backdrop/season";
   import { i18n, langName, languages } from "../../lib/i18n/index.svelte";
-  import { COLOR_PALETTES, IDLE_MINUTES, LYRICS_STYLES, THEMES, settings } from "../../lib/stores/settings.svelte";
+  import { COLOR_PALETTES, COVER_STYLES, IDLE_MINUTES, LYRICS_STYLES, THEMES, settings } from "../../lib/stores/settings.svelte";
   import { ui } from "../../lib/stores/ui.svelte";
   import { desktop } from "../../lib/stores/desktop.svelte";
   import { dialogs } from "../../lib/stores/dialogs.svelte";
@@ -56,6 +57,15 @@
     menu.show(
       new MouseEvent("click", { clientX: box.left, clientY: box.bottom + 4 }),
       languages.map((l, i) => ({ label: langName(l), icon: l === i18n.lang ? "check" : "globe", divider: i === 2, action: () => (i18n.lang = l) })),
+    );
+  }
+
+  function seasonMenu(e: MouseEvent) {
+    e.stopPropagation();
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    menu.show(
+      new MouseEvent("click", { clientX: box.left, clientY: box.bottom + 4 }),
+      SEASONALS.map((s) => ({ label: t(`settings.seasonal.${s}`), icon: s === v.seasonal ? "check" : "empty", action: () => settings.set("seasonal", s) })),
     );
   }
 
@@ -121,7 +131,7 @@
   </div>
 {/if}
 
-{#if visible("bg.mode", "bg.modeDesc") || visible("bg.mix", "bg.mixDesc")}
+{#if visible("bg.mode", "bg.modeDesc") || visible("bg.mix", "bg.mixDesc") || visible("settings.seasonal", "settings.seasonalDesc")}
   <h3>{t("settings.section.background")}</h3>
   <div class="card">
     <SettingRow label={t("bg.mode")} desc={t("bg.modeDesc")}>
@@ -138,6 +148,9 @@
     {#if v.background === "image"}
       {#await import("./BackgroundEditor.svelte") then m}<m.default />{/await}
     {/if}
+    <SettingRow label={t("settings.seasonal")} desc={visual.quality === "low" ? t("settings.seasonalLow") : t("settings.seasonalDesc")}>
+      <Button variant="secondary" onclick={seasonMenu}>{t(`settings.seasonal.${v.seasonal}`)}<Icon name="chevronDown" size={14} /></Button>
+    </SettingRow>
   </div>
 {/if}
 
@@ -212,9 +225,23 @@
   </div>
 {/if}
 
-{#if visible("settings.upNext", "settings.upNextDesc") || visible("settings.idle", "settings.idleDesc") || visible("settings.waveform", "settings.waveformDesc") || visible("settings.visualizer", "settings.visualizerDesc")}
+{#if visible("settings.emptyHome", "settings.emptyHomeDesc") || visible("settings.coverStyle", "settings.coverStyleDesc") || visible("settings.upNext", "settings.upNextDesc") || visible("settings.idle", "settings.idleDesc") || visible("settings.waveform", "settings.waveformDesc") || visible("settings.visualizer", "settings.visualizerDesc")}
   <h3>{t("settings.section.screen")}</h3>
   <div class="card">
+    {#if visible("settings.emptyHome", "settings.emptyHomeDesc")}
+      <SettingRow label={t("settings.emptyHome")} desc={t("settings.emptyHomeDesc")}>
+        <Toggle label={t("settings.emptyHome")} checked={v.emptyHome} onchange={(x) => settings.set("emptyHome", x)} />
+      </SettingRow>
+    {/if}
+    {#if visible("settings.coverStyle", "settings.coverStyleDesc")}
+      <SettingRow label={t("settings.coverStyle")} desc={t("settings.coverStyleDesc")}>
+        <Segmented
+          label={t("settings.coverStyle")}
+          value={v.coverStyle}
+          options={COVER_STYLES.map((s) => ({ value: s, label: t(`settings.coverStyle.${s}`) }))}
+          onchange={(x) => settings.set("coverStyle", x)} />
+      </SettingRow>
+    {/if}
     {#if visible("settings.waveform", "settings.waveformDesc")}
       <SettingRow label={t("settings.waveform")} desc={t("settings.waveformDesc")}>
         <Toggle label={t("settings.waveform")} checked={v.waveform} onchange={(x) => settings.set("waveform", x)} />
@@ -269,7 +296,7 @@
   }
   .themes {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 12px;
     padding: 0 16px 16px;
   }
@@ -301,6 +328,10 @@
     background: #0a0a0b;
     transition: outline-color var(--t-fast) var(--ease);
     --p-ink: 255, 255, 255;
+  }
+  .preview.black {
+    background: #000;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   }
   .preview.light {
     background: #f4f4f5;

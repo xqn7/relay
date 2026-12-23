@@ -34,6 +34,41 @@ fn header<'a>(request: &'a Request<'_>, name: &str) -> &'a str {
     request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("")
 }
 
+// ---- phone remote -------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn remote_status(state: St) -> AppResult<crate::remote::Status> {
+    crate::remote::status(&state, &current(&state)?.id)
+}
+
+#[tauri::command]
+pub async fn remote_set_on(state: St<'_>, on: bool) -> AppResult<()> {
+    current(&state)?;
+    crate::remote::set_on(state.inner(), on).await
+}
+
+#[tauri::command]
+pub fn remote_code(state: St, address: String) -> AppResult<crate::remote::Code> {
+    crate::remote::new_code(&state, &current(&state)?.id, &address)
+}
+
+#[tauri::command]
+pub fn remote_phone_remove(state: St, id: String) -> AppResult<()> {
+    crate::remote::remove_phone(&state, &current(&state)?.id, &id)
+}
+
+/// What phones see of the player; the queue only comes along when it changed.
+#[tauri::command]
+pub fn remote_publish(state: St, player: serde_json::Value, queue: Option<Vec<serde_json::Value>>) {
+    crate::remote::publish(&state, player, queue);
+}
+
+/// The phone page's texts in the UI language.
+#[tauri::command]
+pub fn remote_texts(state: St, texts: serde_json::Value) {
+    crate::remote::set_texts(&state, texts);
+}
+
 // ---- history ------------------------------------------------------------------------------
 
 /// Counts a play. Nothing is stored during a private session (returns None).
@@ -125,6 +160,17 @@ pub fn profile_image_set(state: St, request: Request<'_>) -> AppResult<Account> 
     let updated = profile::set_image(&state.user_dir, &state.db, &account, header(&request, "kind"), Some(raw_body(&request)?))?;
     *state.account.lock().unwrap_or_else(|p| p.into_inner()) = Some(updated.clone());
     Ok(updated)
+}
+
+/// A cropped picture as a playlist's cover; the playlist comes in the "playlist" header.
+#[tauri::command]
+pub fn playlist_cover_set(state: St, request: Request<'_>) -> AppResult<()> {
+    crate::playlist_covers::set(&state.db, &current(&state)?.id, header(&request, "playlist"), Some(raw_body(&request)?))
+}
+
+#[tauri::command]
+pub fn playlist_cover_clear(state: St, id: String) -> AppResult<()> {
+    crate::playlist_covers::set(&state.db, &current(&state)?.id, &id, None)
 }
 
 #[tauri::command]

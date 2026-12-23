@@ -8,8 +8,30 @@ import { offline } from "./stores/offline.svelte";
 import { online } from "./stores/online.svelte";
 import { player } from "./stores/player.svelte";
 import { playlistPin } from "./pins";
+import { pickImage } from "./profileActions";
 import { speedDial } from "./stores/speedDial.svelte";
 import { ui } from "./stores/ui.svelte";
+
+const COVER_PX = 400;
+/** Covers the user picked are served by the app under this address (playlist_covers.rs). */
+const PICKED_COVER = "http://relay.localhost/plcover/";
+
+function chooseCover(id: string): void {
+  pickImage("image/jpeg,image/png,image/webp", (file) =>
+    dialogs.open({
+      kind: "crop",
+      title: t("playlist.cropCover"),
+      file,
+      aspect: 1,
+      outWidth: COVER_PX,
+      round: false,
+      onDone: async (jpeg) => {
+        await api.playlistCoverSet(id, jpeg);
+        await library.refresh();
+      },
+    }),
+  );
+}
 
 async function playPlaylist(id: string, shuffle: boolean): Promise<void> {
   try {
@@ -52,6 +74,10 @@ export function playlistMenuItems(p: PlaylistSummary): MenuItem[] {
           onConfirm: (name) => api.playlistRename(p.id, name).then(() => library.refresh()).catch(fail),
         }),
     },
+    { label: t("playlist.chooseCover"), icon: "image", action: () => chooseCover(p.id) },
+    ...(p.cover?.startsWith(PICKED_COVER)
+      ? [{ label: t("playlist.removeCover"), icon: "undo" as const, action: () => void api.playlistCoverClear(p.id).then(() => library.refresh()).catch(fail) }]
+      : []),
     {
       label: offline.savedPlaylists.has(p.id) ? t("offline.unsavePlaylist") : t("offline.save"),
       icon: "download",

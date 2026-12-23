@@ -162,11 +162,16 @@ async fn fetch(state: &AppState, url: &str) -> AppResult<(Arc<Vec<u8>>, String)>
 }
 
 /// A cover by the URL the UI uses: an https image or a Local music cover served by the app.
-async fn load(state: &AppState, url: &str) -> AppResult<(Arc<Vec<u8>>, String)> {
+pub(crate) async fn load(state: &AppState, url: &str) -> AppResult<(Arc<Vec<u8>>, String)> {
     if let Some(rest) = url.strip_prefix("http://relay.localhost/art/") {
         let file = rest.split('?').next().unwrap_or(rest);
         let path = state.local.art_path(file).ok_or_else(|| AppError::new("invalid_input", "bad cover"))?;
         let bytes = tokio::fs::read(path).await?;
+        let mime = sniff(&bytes).ok_or_else(|| AppError::new("bad_response", "not an image"))?;
+        return Ok((Arc::new(bytes), mime.to_string()));
+    }
+    if let Some(rest) = url.strip_prefix(crate::playlist_covers::URL_PREFIX) {
+        let bytes = crate::playlist_covers::read(&state.db, rest)?.ok_or_else(|| AppError::new("not_found", "no cover"))?;
         let mime = sniff(&bytes).ok_or_else(|| AppError::new("bad_response", "not an image"))?;
         return Ok((Arc::new(bytes), mime.to_string()));
     }

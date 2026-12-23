@@ -11,6 +11,8 @@ import type {
   LockStatus,
   NowPlayingInfo,
   Pin,
+  RemoteCode,
+  RemoteStatus,
   ToolProgress,
   UiLabels,
   UpdateInfo,
@@ -37,6 +39,13 @@ export const core = {
 
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   exitApp: () => invoke<void>("exit_app"),
+
+  remoteStatus: () => invoke<RemoteStatus>("remote_status"),
+  remoteSetOn: (on: boolean) => invoke<void>("remote_set_on", { on }),
+  remoteCode: (address: string) => invoke<RemoteCode>("remote_code", { address }),
+  remotePhoneRemove: (id: string) => invoke<void>("remote_phone_remove", { id }),
+  remotePublish: (player: object, queue: object[] | null) => invoke<void>("remote_publish", { player, queue }),
+  remoteTexts: (texts: Record<string, string>) => invoke<void>("remote_texts", { texts }),
 
   desktopInfo: () => invoke<DesktopInfo>("desktop_info"),
   mainWindowShow: () => invoke<void>("main_window_show"),

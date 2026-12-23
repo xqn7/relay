@@ -107,6 +107,16 @@
   color-scheme: light;
 }
 
+/* True black: the dark theme on pure black. The immersive views follow along. */
+:root[data-black],
+:root[data-black] .theme-dark {
+  --panel: 13, 13, 14;
+  --scrim: 0, 0, 0;
+  --bg-rgb: 0, 0, 0;
+  --bg: #000000;
+  --bg-raised: #0b0b0c;
+}
+
 /* Optional accent palettes leave the neutral surfaces untouched. */
 :root[data-palette="ocean"] {
   --accent-rgb: 54, 174, 221;

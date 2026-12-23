@@ -697,6 +697,7 @@ impl Tools {
         let format = match quality {
             Quality::Best => "bestaudio",
             Quality::DataSaver => "bestaudio[abr<=80]/worstaudio",
+            Quality::Phone => "bestaudio[ext=m4a]/bestaudio",
         };
         let mut cmd = tokio::process::Command::new(exe);
         cmd.args(["-f", format, "--no-playlist", "--no-warnings", "--print", "url", "--print", "ext", "--print", "filesize"]);

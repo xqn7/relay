@@ -1,6 +1,7 @@
 // User preferences with defaults (Liner's where Liner has the same setting). Every change is
 // saved immediately. Keys listed in DEVICE_KEYS belong to the PC, everything else to the account.
 import { api, type TranslateLang, type VisualQuality } from "../api";
+import { SEASONALS, type Seasonal } from "../backdrop/season";
 import { validEq, validUserPresets, type EqState, type UserPreset } from "../audio/eq";
 
 export type LyricsStyle = "karaoke" | "glow" | "bounce" | "fade";
@@ -22,8 +23,13 @@ export interface DeviceProfile {
   volume: number;
 }
 
-export type Theme = "system" | "light" | "dark";
-export const THEMES: Theme[] = ["system", "light", "dark"];
+/** The cover in the fullscreen player; "spin" is round and turns while music plays. */
+export type CoverStyle = "square" | "round" | "spin";
+export const COVER_STYLES: CoverStyle[] = ["square", "round", "spin"];
+
+/** "black" is the dark theme on pure black, without the cover colors behind it. */
+export type Theme = "system" | "light" | "dark" | "black";
+export const THEMES: Theme[] = ["system", "light", "dark", "black"];
 export type ColorPalette = "neutral" | "ocean" | "sunset" | "mono";
 export const COLOR_PALETTES: ColorPalette[] = ["neutral", "ocean", "sunset", "mono"];
 
@@ -48,6 +54,11 @@ export const defaults = {
   translateLyrics: false,
   translateTo: "en" as TranslateLang,
   upNext: true,
+  /** Home shows nothing: just the sidebar, the player bar and the background. */
+  emptyHome: false,
+  coverStyle: "round" as CoverStyle,
+  /** Snow, petals and the like behind the app. */
+  seasonal: "off" as Seasonal,
   /** Minutes without input before the idle screen shows. */
   idleMinutes: 3,
   /** Playback speed, pitch kept. */
@@ -159,6 +170,8 @@ function valid<K extends SettingKey>(key: K, value: unknown): value is Settings[
   if (key === "background") return value === "cover" || value === "image" || value === "off";
   if (key === "backgroundId") return typeof value === "string" && value.length <= 64;
   if (key === "backgroundWhere") return Array.isArray(value) && value.length <= 4 && value.every((p) => BACKGROUND_PLACES.includes(p));
+  if (key === "seasonal") return SEASONALS.includes(value as Seasonal);
+  if (key === "coverStyle") return COVER_STYLES.includes(value as CoverStyle);
   if (key === "theme") return THEMES.includes(value as Theme);
   if (key === "colorPalette") return COLOR_PALETTES.includes(value as ColorPalette);
   if (key === "visualQuality") return ["auto", "high", "medium", "low"].includes(value as string);

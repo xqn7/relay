@@ -35,8 +35,10 @@ mod online_commands;
 mod os_events;
 mod overlays;
 mod personal_commands;
+mod playlist_covers;
 mod power;
 mod profile;
+mod remote;
 mod report;
 mod resolver;
 mod secrets;
@@ -106,6 +108,7 @@ pub struct AppState {
     /// The library file was damaged at start and set aside (see Db::open_checked).
     pub library_damaged: AtomicBool,
     pub youtube_account: youtube_account::YouTubeAccount,
+    pub remote: remote::Remote,
 }
 
 /// WebView2 would otherwise register its own media session and grab the media keys, pausing
@@ -255,6 +258,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         open_link: Mutex::new(std::env::args().find(|a| sharelink::is_share_link_with(a, online::configured(&db).as_deref()))),
         library_damaged: AtomicBool::new(library_damaged),
         youtube_account: youtube_account::YouTubeAccount::load(),
+        remote: remote::Remote::new(&local_dir),
         yt: YouTube::new(&local_dir.join("youtube"), tools.clone(), http.clone())?,
         tools,
         sc: SoundCloud::new(http.clone(), db.clone()),
@@ -304,6 +308,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         updater::check_on_start(&state);
     }
     tauri::async_runtime::spawn(local::start(state.clone()));
+    tauri::async_runtime::spawn(remote::start(state.clone()));
     {
         // Startup housekeeping for stored songs, then continue any unfinished downloads.
         let state = state.clone();
@@ -439,6 +444,8 @@ pub fn run() {
                     covers::serve(state, request).await
                 } else if path.starts_with("/art/") {
                     covers::serve_local(&state, path)
+                } else if path.starts_with("/plcover/") {
+                    playlist_covers::serve(&state.db, path)
                 } else if path.starts_with("/user/") {
                     profile::serve(&state.user_dir, path)
                 } else {
@@ -617,6 +624,14 @@ pub fn run() {
             personal_commands::private_set,
             personal_commands::profile_image_set,
             personal_commands::profile_image_clear,
+            personal_commands::remote_status,
+            personal_commands::remote_set_on,
+            personal_commands::remote_code,
+            personal_commands::remote_phone_remove,
+            personal_commands::remote_publish,
+            personal_commands::remote_texts,
+            personal_commands::playlist_cover_set,
+            personal_commands::playlist_cover_clear,
             personal_commands::profile_name_set,
             personal_commands::image_save,
             personal_commands::backgrounds_list,

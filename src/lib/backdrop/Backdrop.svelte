@@ -3,8 +3,11 @@
   import { backgrounds } from "../stores/backgrounds.svelte";
   import { player } from "../stores/player.svelte";
   import { settings, type BackgroundPlace } from "../stores/settings.svelte";
+  import { ui } from "../stores/ui.svelte";
   import { visual } from "../stores/visual.svelte";
   import BackgroundImage from "./BackgroundImage.svelte";
+  import Season from "./Season.svelte";
+  import { seasonEffect } from "./season";
   import { neutralColors, type Rgb } from "./colors";
   import { coverColors, rgba } from "./extract";
 
@@ -21,6 +24,10 @@
   const full = $derived(place !== "app");
   const mode = $derived(settings.values.background);
   const image = $derived(backgrounds.activeIn(place));
+  // True black stays black: no cover colors behind the app (a picked image still shows).
+  const blobs = $derived(mode !== "off" && settings.values.theme !== "black");
+  // Drawn once: not behind the fullscreen player as well. Low quality leaves it out.
+  const season = $derived(visual.quality === "low" || (place === "app" && ui.fullscreenOpen) ? null : seasonEffect(settings.values.seasonal, new Date().getMonth()));
 
   // One set of blobs drifts forever; only their colors change. The colors are registered CSS
   // properties (see tokens.css), so the browser blends old → new smoothly with no flash and
@@ -49,12 +56,13 @@
   style:--bd-3={rgba(colors[2] ?? colors[0], 0.6)}>
   {#if image}
     <BackgroundImage url={image.url} look={backgrounds.look(image)} {colors} still={visual.quality === "low"} />
-  {:else if mode !== "off"}
+  {:else if blobs}
     <div class="blob a"></div>
     <div class="blob b"></div>
     <div class="blob c"></div>
     <div class="shade"></div>
   {/if}
+  {#if season}<Season effect={season} count={visual.quality === "high" ? 44 : 22} still={!player.playing} />{/if}
 </div>
 
 <style>

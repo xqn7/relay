@@ -227,6 +227,12 @@ class Player {
     this.loadCurrent(autoplay, Math.max(0, positionMs));
   }
 
+  /** Plays a list in its given order from a moment in one song (music handed over by a phone). */
+  playListAt(tracks: Track[], start: number, positionMs: number): void {
+    this.setQueue(Q.playNow({ ...this.queue, shuffle: false }, tracks, start));
+    this.loadCurrent(true, Math.max(0, positionMs));
+  }
+
   /** Puts back what was playing before the room took the queue over. */
   restoreSavedQueue(saved: Q.QueueState, positionMs: number): void {
     this.setQueue(saved);

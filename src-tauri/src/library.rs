@@ -139,7 +139,8 @@ pub fn decorate(c: &Connection, tracks: &mut [Track]) -> rusqlite::Result<()> {
 // ---- playlists ------------------------------------------------------------------------
 
 const SUMMARY_SELECT: &str = "SELECT p.id, p.name,
-        COALESCE(p.cover, (SELECT json_extract(t.data,'$.cover') FROM playlist_items i JOIN tracks t ON t.id=i.track_id
+        COALESCE((SELECT 'http://relay.localhost/plcover/' || pc.playlist_id || '?v=' || pc.version FROM playlist_covers pc WHERE pc.playlist_id=p.id),
+                 p.cover, (SELECT json_extract(t.data,'$.cover') FROM playlist_items i JOIN tracks t ON t.id=i.track_id
                            WHERE i.playlist_id=p.id AND json_extract(t.data,'$.cover') IS NOT NULL ORDER BY i.position LIMIT 1),
                  (SELECT json_extract(mt.data,'$.cover') FROM playlist_items i JOIN tracks t ON t.id=i.track_id
                            JOIN matches m ON m.source=t.source AND m.source_id=t.source_id JOIN tracks mt ON mt.id=m.track_id

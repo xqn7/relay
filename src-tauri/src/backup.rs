@@ -39,6 +39,7 @@ const TABLES: &[&str] = &[
     "folders",
     "playlists",
     "playlist_items",
+    "playlist_covers",
     "likes",
     "hidden",
     "follows",

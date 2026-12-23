@@ -2,7 +2,7 @@
 import type { Key } from "../../lib/i18n/en";
 import type { IconName } from "../../lib/icons";
 
-export type PageId = "account" | "playback" | "appearance" | "miniPlayer" | "youtube" | "discord" | "storage" | "startup" | "about" | "docs";
+export type PageId = "account" | "playback" | "appearance" | "miniPlayer" | "youtube" | "discord" | "phone" | "storage" | "startup" | "about" | "docs";
 
 export interface PageDef {
   id: PageId;
@@ -58,9 +58,12 @@ export const pages: PageDef[] = [
       ["quality.title", "quality.desc"],
       ["bg.mode", "bg.modeDesc"],
       ["bg.mix", "bg.mixDesc"],
+      ["settings.seasonal", "settings.seasonalDesc"],
       ["settings.lyricsStyle", "settings.lyricsStyleDesc"],
       ["settings.translateTo", "settings.translateToDesc"],
       ["settings.deepl", "settings.deeplDesc"],
+      ["settings.emptyHome", "settings.emptyHomeDesc"],
+      ["settings.coverStyle", "settings.coverStyleDesc"],
       ["settings.upNext", "settings.upNextDesc"],
       ["settings.idle", "settings.idleDesc"],
       ["settings.waveform", "settings.waveformDesc"],
@@ -106,6 +109,13 @@ export const pages: PageDef[] = [
       ["discord.paused", "discord.pausedDesc"],
       ["discord.buttons", "discord.buttonsDesc"],
     ],
+  },
+  {
+    id: "phone",
+    group: "settings.group.integrations",
+    icon: "phone",
+    label: "settings.page.phone",
+    rows: [["phone.enable", "phone.enableDesc"]],
   },
   {
     id: "storage",

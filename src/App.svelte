@@ -14,6 +14,7 @@
   import { offline } from "./lib/stores/offline.svelte";
   import { online } from "./lib/stores/online.svelte";
   import { player } from "./lib/stores/player.svelte";
+  import { remote } from "./lib/stores/remote.svelte";
   import { restoreSession, session } from "./lib/stores/session.svelte";
   import { settings } from "./lib/stores/settings.svelte";
   import { sound } from "./lib/stores/sound.svelte";
@@ -46,6 +47,7 @@
     api.trashPurgeExpired().catch(() => {});
     ui.welcome = created;
     session.account = account;
+    remote.attach().catch((e) => console.error("phone remote state failed", e));
   }
 
   async function signOut() {
