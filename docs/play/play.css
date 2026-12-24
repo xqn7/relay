@@ -513,8 +513,8 @@ body:not(.signed-in) .shade {
   container: view / inline-size;
   margin: 0 calc(var(--side) + var(--gutter)) 0 calc(var(--sidebar) + var(--gutter));
 }
-.has-song {
-  --side: 384px;
+.has-song.queue-open {
+  --side: 364px;
 }
 .page {
   padding: 40px 0 calc(var(--bar) + var(--gutter) * 2 + 16px);
@@ -846,42 +846,55 @@ body:not(.signed-in) .shade {
   color: var(--text-2);
 }
 
-/* ---- Now playing: YouTube asks for its player to stay visible, at least 200 px each way,
-   with nothing on top of it. ---- */
+/* ---- The players: at work out of sight, and above the bar when one needs a tap ---- */
+.stage {
+  position: fixed;
+  right: var(--gutter);
+  bottom: calc(var(--bar) + var(--gutter) + 80px);
+  z-index: -2;
+  width: 360px;
+  height: 203px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.show-player .stage {
+  z-index: 35;
+  border-radius: var(--r-lg);
+  background: #000;
+  box-shadow: var(--shadow-md);
+  opacity: 1;
+  pointer-events: auto;
+}
+.stage iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* ---- Queue ---- */
 .side {
   position: fixed;
   top: var(--gutter);
   right: var(--gutter);
   z-index: 10;
-  display: flex;
+  display: none;
   flex-direction: column;
-  width: 360px;
+  width: 340px;
   max-height: calc(100dvh - var(--bar) - var(--gutter) * 2 - 12px);
   overflow: hidden;
   border-radius: var(--r-lg);
 }
-.stage {
-  flex: none;
-  width: 100%;
-  min-height: 200px;
-  aspect-ratio: 16 / 9;
-  background: #000;
-}
-.stage iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
+.queue-open .side {
+  display: flex;
 }
 .queue {
-  display: none;
   min-height: 0;
   padding: 6px 8px 8px;
   overflow-y: auto;
   scrollbar-width: thin;
-}
-.queue-open .queue {
-  display: block;
 }
 .queue-head {
   display: flex;
@@ -1009,7 +1022,7 @@ body:not(.signed-in) .shade {
   white-space: nowrap;
 }
 
-/* Narrow lists (a small window, or the video beside them) drop the album. */
+/* Narrow lists (a small window, or the queue beside them) drop the album. */
 @container view (max-width: 640px) {
   .row:not(.compact) {
     grid-template-columns: auto minmax(0, 1fr) 20px 42px;
@@ -1035,14 +1048,14 @@ body:not(.signed-in) .shade {
   }
 }
 
-/* ---- Phones: the video on top, the pages between, the bar and the tabs below ---- */
+/* ---- Phones: the pages, with the bar and the tabs below ---- */
 @media (max-width: 760px) {
   :root {
     --sidebar: 0px;
     --gutter: 16px;
     --tabs: calc(54px + env(safe-area-inset-bottom));
   }
-  .has-song {
+  .has-song.queue-open {
     --side: 0px;
   }
   .sidebar {
@@ -1094,18 +1107,18 @@ body:not(.signed-in) .shade {
     bottom: var(--tabs);
   }
   .queue {
+    padding-top: calc(8px + env(safe-area-inset-top));
     padding-bottom: calc(var(--bar) + 24px);
   }
   .stage {
+    right: 8px;
+    bottom: calc(var(--tabs) + var(--bar) + 90px);
+    width: calc(100vw - 16px);
     height: max(200px, 56.25vw);
-    aspect-ratio: auto;
   }
   .page {
     padding-top: calc(24px + env(safe-area-inset-top));
     padding-bottom: calc(var(--tabs) + var(--bar) + 40px);
-  }
-  .has-song .view {
-    padding-top: max(200px, 56.25vw);
   }
   .page-title {
     font-size: 28px;
@@ -1153,10 +1166,6 @@ body:not(.signed-in) .shade {
   .list-head > .cover {
     width: 168px;
     height: 168px;
-  }
-  /* The video already takes the top; the songs should still be in sight. */
-  .has-song .list-head > .cover {
-    display: none;
   }
   .info {
     align-items: center;

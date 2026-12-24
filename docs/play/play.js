@@ -19,7 +19,10 @@ const SKIP_MS = 2500;
 /** Going back restarts the song when it has played longer than this, like the app. */
 const RESTART_MS = 3000;
 const MAX_RESULTS = 100;
-const WAIT_MS = 5000;
+/** A song that hasn't started after this long gets its player shown. */
+const WAIT_MS = 4000;
+/** Resting on a song this long gets it ready to play, like in the app. */
+const REST_MS = 120;
 /** Up to this width the page is laid out for phones (the same number as in play.css). */
 const PHONE = 760;
 
@@ -237,64 +240,108 @@ function signOutThere() {
 // ---- the players ----------------------------------------------------------------------------
 
 // Both players sit in frames of their own and are driven by messages, so none of their code
-// runs in this page, next to the signed-in session.
+// runs in this page, next to the signed-in session. They are loaded before a song is picked
+// and stay out of sight; one only shows when a song doesn't start by itself (see `reveal`).
 const YT = "https://www.youtube-nocookie.com";
 const SC = "https://w.soundcloud.com";
 
-const stage = h("div.stage");
-let frame = null;
-/** "youtube" or "soundcloud": whose player is in the stage. */
+const stage = h("div.stage", { inert: "" });
+/** "youtube" or "soundcloud": whose player the current song uses. */
 let framed = null;
-let ytReady = false;
-let ytHello = 0;
+/** YouTube's player: one for all songs. `want` is a song picked before it was ready. */
+let yt = null;
+/** SoundCloud's: one per song, the current one and the one prepared for later. */
+let sc = null;
+let ahead = null;
 
-const say = (message, origin) => frame?.contentWindow?.postMessage(JSON.stringify(message), origin);
-const ytDo = (func, ...args) => say({ event: "command", func, args, id: 1, channel: "widget" }, YT);
-const scDo = (method, value) => say({ method, value }, SC);
+const say = (player, message, origin) => player?.el.contentWindow?.postMessage(JSON.stringify(message), origin);
+const ytDo = (func, ...args) => say(yt, { event: "command", func, args, id: 1, channel: "widget" }, YT);
+const scDo = (method, value) => say(sc, { method, value }, SC);
 
-function show(source, src, title) {
-  clearInterval(ytHello);
-  ytReady = false;
-  framed = source;
-  frame = h("iframe", { src, title, allow: "autoplay; encrypted-media; fullscreen; picture-in-picture", allowfullscreen: "" });
-  stage.replaceChildren(frame);
+function player(src, title) {
+  const el = h("iframe", { src, title, allow: "autoplay; encrypted-media; fullscreen; picture-in-picture", allowfullscreen: "" });
+  stage.append(el);
+  return { el, ready: false };
+}
+
+/** Loads YouTube's player without a song, so the first one only has to load itself. */
+function openYouTube() {
+  const query = new URLSearchParams({ enablejsapi: "1", playsinline: "1", rel: "0", origin: location.origin });
+  yt = player(`${YT}/embed/?${query}`, "YouTube player");
+  yt.hello = setInterval(() => say(yt, { event: "listening", id: 1, channel: "widget" }, YT), 100);
+}
+
+/** Loads a SoundCloud song's player ahead of time. YouTube's needs nothing for that. */
+function prepare(song) {
+  if (song?.source !== "soundcloud" || ahead?.song === song || sc?.song === song) return;
+  ahead?.el.remove();
+  const query = new URLSearchParams({ url: `https://api.soundcloud.com/tracks/${song.sourceId}`, auto_play: "false", visual: "true", show_comments: "false", hide_related: "true" });
+  ahead = Object.assign(player(`${SC}/player/?${query}`, "SoundCloud player"), { song });
 }
 
 function start(song) {
+  framed = song.source;
   if (song.source === "youtube") {
-    // The same player goes on to the next song: iPhones let it, after the first tap.
-    if (framed === "youtube" && ytReady) return ytDo("loadVideoById", song.sourceId);
-    const query = new URLSearchParams({ enablejsapi: "1", autoplay: "1", playsinline: "1", rel: "0", origin: location.origin });
-    // Silent from its first moment, not only once it listens to commands.
-    if (!volume) query.set("mute", "1");
-    show("youtube", `${YT}/embed/${song.sourceId}?${query}`, "YouTube player");
-    ytHello = setInterval(() => say({ event: "listening", id: 1, channel: "widget" }, YT), 250);
+    sc?.el.remove();
+    sc = null;
+    if (yt.ready) playYouTube(song);
+    else yt.want = song;
   } else {
-    const query = new URLSearchParams({ url: `https://api.soundcloud.com/tracks/${song.sourceId}`, auto_play: String(volume > 0), visual: "true", show_comments: "false", hide_related: "true" });
-    show("soundcloud", `${SC}/player/?${query}`, "SoundCloud player");
+    yt.want = null;
+    ytDo("pauseVideo");
+    if (sc?.song === song) {
+      scDo("seekTo", 0);
+      return scDo("play");
+    }
+    prepare(song);
+    sc?.el.remove();
+    sc = ahead;
+    ahead = null;
+    if (sc.ready) playSoundCloud();
   }
 }
 
+function playYouTube(song) {
+  yt.want = null;
+  // The volume first, so a muted page stays silent from the first moment.
+  applyVolume();
+  ytDo("loadVideoById", song.sourceId);
+}
+
+function playSoundCloud() {
+  applyVolume();
+  scDo("play");
+}
+
+/** Shows the player when a song needs a tap in it or an ad is in the way; hides it again. */
+function reveal(on) {
+  document.body.classList.toggle("show-player", on);
+  stage.inert = !on;
+  for (const p of [yt, sc, ahead]) if (p) p.el.hidden = on && p !== (framed === "youtube" ? yt : sc);
+}
+
 addEventListener("message", (e) => {
-  if (!frame || e.source !== frame.contentWindow || e.origin !== (framed === "youtube" ? YT : SC)) return;
+  const from = e.origin === YT ? yt : e.origin === SC ? [sc, ahead].find((p) => p?.el.contentWindow === e.source) : null;
+  if (!from || from.el.contentWindow !== e.source) return;
   let m;
   try {
     m = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
   } catch {
     return;
   }
-  if (framed === "youtube") fromYouTube(m);
-  else fromSoundCloud(m);
+  if (from === yt) fromYouTube(m);
+  else fromSoundCloud(m, from);
 });
 
 function fromYouTube(m) {
-  if (!ytReady) {
+  if (!yt.ready) {
     // It answers: from here on it takes commands, and reports what it is asked to.
-    clearInterval(ytHello);
-    ytReady = true;
+    clearInterval(yt.hello);
+    yt.ready = true;
     for (const name of ["onStateChange", "onError"]) ytDo("addEventListener", name);
-    applyVolume();
+    if (yt.want) playYouTube(yt.want);
   }
+  if (framed !== "youtube") return;
   if (m.event === "initialDelivery" || m.event === "infoDelivery") {
     const { videoData, playerState, currentTime, duration } = m.info ?? {};
     if (videoData?.errorCode && videoData.video_id === current()?.sourceId) failed();
@@ -307,6 +354,8 @@ function fromYouTube(m) {
 }
 
 const YT_ENDED = 0;
+const YT_UNSTARTED = -1;
+const YT_PAUSED = 2;
 let ytLast = YT_ENDED;
 /** The state comes twice (as an event and in the status); only changes count. A song starts
  * out as "ended", so a late repeat about the one before doesn't skip it. */
@@ -315,16 +364,18 @@ function ytState(state, video) {
   if (video && video !== current()?.sourceId) return;
   ytLast = state;
   if (state === 1) playing(true);
-  if (state === 2) playing(false);
+  // While a song loads, a pause is still the one before it stopping.
+  if (state === YT_PAUSED && !loading) playing(false);
   if (state === YT_ENDED) ended();
 }
 
-function fromSoundCloud(m) {
+function fromSoundCloud(m, from) {
   if (m.method === "ready") {
-    for (const name of ["play", "pause", "finish", "error", "playProgress"]) scDo("addEventListener", name);
-    applyVolume();
-    scDo("play");
+    from.ready = true;
+    for (const value of ["play", "pause", "finish", "error", "playProgress"]) say(from, { method: "addEventListener", value }, SC);
+    if (from === sc) playSoundCloud();
   }
+  if (from !== sc) return;
   if (m.method === "play") playing(true);
   if (m.method === "pause") playing(false);
   if (m.method === "playProgress") moved(m.value?.currentPosition, current()?.ms);
@@ -337,8 +388,8 @@ let lastVolume = volume || 80;
 
 function applyVolume() {
   if (framed === "youtube") {
-    ytDo("setVolume", volume);
     ytDo(volume ? "unMute" : "mute");
+    ytDo("setVolume", volume);
   } else scDo("setVolume", volume);
 }
 
@@ -376,6 +427,8 @@ let duration = 0;
 let skips = 0;
 let skipTimer = 0;
 let waitTimer = 0;
+/** The current song has been heard: its time has moved. */
+let started = false;
 /** The current song has already been reported as not playing. */
 let broken = false;
 
@@ -410,16 +463,21 @@ function playCurrent() {
   isPlaying = false;
   loading = true;
   position = 0;
+  started = false;
+  reveal(false);
   duration = current().ms || 0;
   ytLast = YT_ENDED;
   broken = false;
   tell("");
   start(current());
   drawSong();
-  // A phone may want its own tap before anything plays; the play button waits for it then.
   clearTimeout(waitTimer);
   waitTimer = setTimeout(() => {
     loading = false;
+    reveal(true);
+    // Stopped before its first moment it is only black; this brings the picture and a play button.
+    if (framed === "youtube" && (ytLast === YT_UNSTARTED || ytLast === YT_PAUSED)) ytDo("cueVideoById", current().sourceId);
+    tell("This song is waiting. Tap play in the small player, or skip the ad there.");
     drawState();
   }, WAIT_MS);
 }
@@ -454,10 +512,7 @@ function ended() {
 function playing(on) {
   isPlaying = on;
   loading = false;
-  if (on) {
-    skips = 0;
-    tell("");
-  }
+  if (on) skips = 0;
   drawState();
 }
 
@@ -465,6 +520,13 @@ function moved(ms, total) {
   if (ms == null || !Number.isFinite(ms)) return;
   position = ms;
   if (total > 0) duration = total;
+  if (!started && ms > 0) {
+    started = true;
+    clearTimeout(waitTimer);
+    reveal(false);
+    tell("");
+    prepare(queue[at + 1]?.song);
+  }
   drawTime();
 }
 
@@ -472,6 +534,8 @@ function moved(ms, total) {
 function failed() {
   if (broken) return;
   broken = true;
+  clearTimeout(waitTimer);
+  reveal(false);
   isPlaying = loading = false;
   const more = at + 1 < queue.length && ++skips <= MAX_SKIPS;
   tell(more ? "This song can't play here. Skipping to the next one…" : "This song can't play here.", true);
@@ -528,12 +592,23 @@ function row(song, play, compact = false) {
     compact ? null : h("span.time", {}, song.ms ? time(song.ms) : ""),
   );
   el.song = song;
+  readyOnRest(el);
   return el;
+}
+
+let restTimer = 0;
+function readyOnRest(el) {
+  el.onpointerenter = () => {
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => prepare(el.song), REST_MS);
+  };
+  el.onpointerleave = () => clearTimeout(restTimer);
 }
 
 function tile(title, sub, cover, onclick, fallback = "list", song = null) {
   const el = h("button.tile", { type: "button", onclick, disabled: !!song && !song.source }, h("span.art", {}, art(cover, 120, fallback), bars()), h("span.title", {}, title), h("span.sub", {}, sub));
   el.song = song;
+  if (song) readyOnRest(el);
   return el;
 }
 
@@ -627,7 +702,7 @@ const view = h("main.view");
 const rail = h("div.rail.lists");
 const nav = h("nav.sidebar", { "aria-label": "Library" });
 const queueList = h("div.queue");
-const side = h("aside.side.glass", { "aria-label": "Now playing", hidden: true }, stage, queueList);
+const side = h("aside.side.glass", { "aria-label": "Queue", hidden: true }, queueList);
 
 const now = h("div.now");
 const seekBar = h("input.seek", { type: "range", min: "0", max: "1000", value: 0, "aria-label": "Seek", disabled: true });
@@ -871,11 +946,12 @@ function leave(problem) {
   saved.clear();
   library = null;
   clearTimeout(skipTimer);
-  clearInterval(ytHello);
+  clearTimeout(waitTimer);
+  clearInterval(yt?.hello);
   plain = queue = [];
   at = -1;
   isPlaying = loading = false;
-  frame = framed = null;
+  framed = yt = sc = ahead = null;
   stage.replaceChildren();
   tell("");
   drawSong();
@@ -884,7 +960,10 @@ function leave(problem) {
 }
 
 function drawApp() {
-  app.replaceChildren(nav, view, side, note, bar);
+  app.replaceChildren(nav, view, side, note, bar, stage);
+  openYouTube();
+  // The first SoundCloud player takes longest; after this one the browser knows its files.
+  prepare(library.songs.find((s) => s.source === "soundcloud"));
   document.body.className = "signed-in";
   setQueue(innerWidth > PHONE);
   drawVolume();
