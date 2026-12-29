@@ -23,6 +23,11 @@ export interface ShownLine {
 /** Roughly how long a sung character takes; good enough to sweep words in time. */
 const MS_PER_CHAR = 62;
 const MIN_SING_MS = 900;
+/** Words are done by this share of the time until the next line, so they don't trail the singer. */
+const SING_SHARE = 0.85;
+/** The lyrics views run this far ahead of the music: line times are usually tapped in by ear, a
+ *  little late, and a word has to be on screen when it's heard, not after. */
+export const LEAD_MS = 200;
 /** An empty line this long (or a song starting this late) gets a "♪". */
 const GAP_MS = 4000;
 const INTRO_MS = 6000;
@@ -62,7 +67,7 @@ export function buildLines(src: LyricLine[], durationMs: number): ShownLine[] {
       if (span >= GAP_MS && !last) out.push(gap(line.timeMs, next));
       return;
     }
-    const sing = Math.min(span, Math.max(MIN_SING_MS, letters(text) * MS_PER_CHAR));
+    const sing = Math.min(span * SING_SHARE, Math.max(MIN_SING_MS, letters(text) * MS_PER_CHAR));
     out.push({ index: i, timeMs: line.timeMs, endMs: line.timeMs + sing, text, words: timeWords(text, line.timeMs, sing), gap: false });
     if (!last && span - sing >= PAUSE_MS) out.push(gap(line.timeMs + sing + PAUSE_LEAD_MS, next));
   });

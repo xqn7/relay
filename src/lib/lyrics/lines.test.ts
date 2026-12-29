@@ -34,7 +34,7 @@ describe("lyrics lines", () => {
     expect(words[0]).toEqual({ text: "one", startMs: 1000, endMs: 1400 });
     expect(words[1].endMs).toBe(2000);
     const [line] = buildLines([{ timeMs: 0, text: "a very long line that keeps going" }, { timeMs: 800, text: "x" }], 3000);
-    expect(line.endMs).toBe(800);
+    expect(line.endMs).toBe(680); // done before the next line starts
     expect(wordProgress(words[0], 1200)).toBeCloseTo(0.5);
     expect(wordProgress(words[1], 900)).toBe(0);
   });

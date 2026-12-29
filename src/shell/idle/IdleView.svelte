@@ -50,7 +50,7 @@
   <div class="lyric">
     {#if line}
       {#key active}
-        <div class="lines" in:fade={{ duration: 360 }}>
+        <div class="lines">
           <p class="current"><LyricText {line} pos={pos.ms} active style={visual.lyricsStyle} /></p>
           {#if nextLine}<p class="next">{nextLine.gap ? "♪" : nextLine.text}</p>{/if}
         </div>

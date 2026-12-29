@@ -43,10 +43,10 @@
     background-clip: text;
     color: transparent;
   }
+  /* The color changes at once, so a word is lit the moment it's sung; only the extras ease. */
   .glow,
   .bounce {
     transition:
-      color 200ms var(--ease),
       text-shadow 300ms var(--ease),
       transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
   }

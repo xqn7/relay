@@ -331,9 +331,11 @@
     opacity: 0.7;
     filter: none;
   }
+  /* The sung line lights up at once; only the line before it fades (out). */
   .line.on {
     opacity: 1;
     filter: none;
+    transition: transform 400ms var(--ease);
   }
   /* Fade: whole lines fade in, slightly larger, with no word effects. */
   .line.fade.on {

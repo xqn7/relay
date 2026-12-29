@@ -9,7 +9,7 @@
   import Icon from "../lib/components/Icon.svelte";
   import { LYRICS_EVENT, NOW_EVENT, READY_EVENT, positionNow, type LyricsFeed, type NowFeed } from "../lib/desktop/feed";
   import { t } from "../lib/i18n/index.svelte";
-  import { activeIndex } from "../lib/lyrics/lines";
+  import { activeIndex, LEAD_MS } from "../lib/lyrics/lines";
   import LyricText from "../lib/lyrics/LyricText.svelte";
 
   let now = $state<NowFeed | null>(null);
@@ -27,11 +27,11 @@
   $effect(() => {
     const n = now;
     if (!n) return;
-    pos = positionNow(n);
+    pos = positionNow(n) + LEAD_MS;
     if (!n.playing) return;
     let raf = 0;
     const tick = () => {
-      pos = positionNow(n);
+      pos = positionNow(n) + LEAD_MS;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

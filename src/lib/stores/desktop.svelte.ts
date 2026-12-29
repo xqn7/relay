@@ -18,8 +18,9 @@ import { settings } from "./settings.svelte";
 import { ui } from "./ui.svelte";
 import { visual } from "./visual.svelte";
 
-/** A position report this far off from where the overlays think the song is means a seek. */
-const SEEK_DRIFT_MS = 1500;
+/** Overlays this far off from where the song really is are told again (a seek, a slow start or a
+ *  stall); more than this shows as late lyrics. */
+const MAX_DRIFT_MS = 100;
 /** The version that last ran on this PC, to notice an update. */
 const SEEN_VERSION_KEY = "relay.seenVersion";
 /** Desktop lyrics with nothing to show for this long close their window. */
@@ -98,11 +99,11 @@ class DesktopStore {
       untrack(() => this.sendNow());
     });
 
-    // A jump in position (seek, loop, skip within a song) is passed on; normal progress isn't.
+    // Checked at every position report; only a difference is passed on, normal progress isn't.
     $effect(() => {
-      const pos = player.positionMs;
+      void player.positionMs;
       untrack(() => {
-        if (this.lastNow && Math.abs(positionNow(this.lastNow) - pos) > SEEK_DRIFT_MS) this.sendNow();
+        if (this.lastNow && Math.abs(positionNow(this.lastNow) - player.livePositionMs()) > MAX_DRIFT_MS) this.sendNow();
       });
     });
 
